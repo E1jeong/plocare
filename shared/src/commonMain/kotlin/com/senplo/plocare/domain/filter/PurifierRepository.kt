@@ -70,10 +70,9 @@ class PurifierRepository(
         }
     }
 
-    /** Removes a purifier locally; the last one stays because the zero-purifier screens are not built yet. */
+    /** Removes a purifier locally; removing the last one leaves the not-registered Dashboard (459:1812). */
     fun removeDevice(deviceId: String) {
         require(device(deviceId) != null) { "Unknown device: $deviceId" }
-        require(_devices.value.size > 1) { "Cannot remove the last purifier" }
         _devices.value = _devices.value.filterNot { it.id == deviceId }
     }
 

@@ -58,8 +58,11 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController) {
                 onRefreshTelemetry = { session.refreshSelectedTelemetry() },
                 onRemoveDevice = session::removeDevice,
                 onBookVisit = { filterIds ->
-                    navController.navigate(Route.VisitRequest(encodeVisitFilterIds(filterIds))) {
-                        launchSingleTop = true
+                    // Visit care needs a purifier; with none registered the entry does nothing.
+                    if (devices.isNotEmpty()) {
+                        navController.navigate(Route.VisitRequest(encodeVisitFilterIds(filterIds))) {
+                            launchSingleTop = true
+                        }
                     }
                 },
                 onOpenPurchase = { filterIds ->
@@ -126,8 +129,9 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController) {
         val route = entry.toRoute<Route.VisitRequest>()
         val parent = navController.getBackStackEntry<Route.ConsumerMain>()
         val session = consumerDeviceSession(parent)
+        val snapshot = session.dashboardSnapshot() ?: return@composable
         VisitRequestScreen(
-            snapshot = session.dashboardSnapshot(),
+            snapshot = snapshot,
             preselectedFilterIds = decodeVisitFilterIds(route.filterIds),
             onBack = { navController.popBackStack() },
             onRequested = { draft ->
@@ -142,8 +146,9 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController) {
         val route = entry.toRoute<Route.FilterPurchase>()
         val parent = navController.getBackStackEntry<Route.ConsumerMain>()
         val session = consumerDeviceSession(parent)
+        val snapshot = session.dashboardSnapshot() ?: return@composable
         FilterPurchaseScreen(
-            snapshot = session.dashboardSnapshot(),
+            snapshot = snapshot,
             preselectedFilterIds = decodeVisitFilterIds(route.filterIds),
             onBack = { navController.popBackStack() },
             onConfirmed = { navController.popBackStack() },
@@ -157,13 +162,14 @@ private fun consumerDeviceSession(owner: NavBackStackEntry): ConsumerDeviceSessi
         ConsumerDeviceSession(owner.savedStateHandle)
     }
 
+/** Null when no purifier is registered. */
 @Composable
-private fun ConsumerDeviceSession.dashboardSnapshot(): DashboardSnapshot {
+private fun ConsumerDeviceSession.dashboardSnapshot(): DashboardSnapshot? {
     val devices by devices.collectAsState()
     val selectedId by selectedId.collectAsState()
     val now by now.collectAsState()
-    val selected = devices.find { it.id == selectedId } ?: devices.first()
+    val selected = devices.find { it.id == selectedId } ?: devices.firstOrNull()
     return remember(selected, now) {
-        buildDashboardSnapshot(selected, now, timeZone)
+        selected?.let { buildDashboardSnapshot(it, now, timeZone) }
     }
 }

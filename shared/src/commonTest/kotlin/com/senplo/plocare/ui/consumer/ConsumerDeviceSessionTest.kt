@@ -89,4 +89,14 @@ class ConsumerDeviceSessionTest {
         assertEquals(DashboardFixtures.OFFICE_ID, session.selectedId.value)
         assertEquals(listOf(DashboardFixtures.OFFICE_ID), session.devices.value.map { it.id })
     }
+
+    @Test
+    fun removingTheLastDeviceLeavesNoPurifier() {
+        val session = ConsumerDeviceSession(SavedStateHandle(), timeZone, now)
+
+        session.removeDevice(DashboardFixtures.KITCHEN_ID)
+        session.removeDevice(DashboardFixtures.OFFICE_ID)
+
+        assertEquals(emptyList(), session.devices.value)
+    }
 }

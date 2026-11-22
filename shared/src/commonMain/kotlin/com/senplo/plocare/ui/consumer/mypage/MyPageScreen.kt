@@ -121,14 +121,16 @@ fun MyPageScreen(
                     SectionTitle("내 정수기")
                     AddPurifierButton(onClick = { addSheetOpen = true })
                 }
-                ListCard {
-                    devices.forEachIndexed { index, device ->
-                        if (index > 0) ListDivider()
-                        NavigationRow(
-                            title = device.nickname,
-                            subtitle = purifierSummary(device),
-                            onClick = { onOpenDeviceSettings(device.id) },
-                        )
+                if (devices.isNotEmpty()) {
+                    ListCard {
+                        devices.forEachIndexed { index, device ->
+                            if (index > 0) ListDivider()
+                            NavigationRow(
+                                title = device.nickname,
+                                subtitle = purifierSummary(device),
+                                onClick = { onOpenDeviceSettings(device.id) },
+                            )
+                        }
                     }
                 }
             }

@@ -122,16 +122,17 @@ class PurifierRepositoryTest {
     }
 
     @Test
-    fun removeDeviceKeepsOthersAndRefusesTheLastOne() {
+    fun removeDeviceKeepsOthersAndAllowsRemovingTheLastOne() {
         val repository = PurifierRepository(DashboardFixtures.devices(now, timeZone))
         val officeBefore = repository.device(DashboardFixtures.OFFICE_ID)!!
 
         repository.removeDevice(DashboardFixtures.KITCHEN_ID)
 
         assertEquals(listOf(officeBefore), repository.devices.value)
+        repository.removeDevice(DashboardFixtures.OFFICE_ID)
+        assertEquals(emptyList(), repository.devices.value)
         assertFailsWith<IllegalArgumentException> {
             repository.removeDevice(DashboardFixtures.OFFICE_ID)
         }
-        assertEquals(listOf(officeBefore), repository.devices.value)
     }
 }

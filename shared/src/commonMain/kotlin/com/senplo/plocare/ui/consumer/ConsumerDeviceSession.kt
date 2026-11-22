@@ -70,7 +70,7 @@ class ConsumerDeviceSession(
     fun removeDevice(id: String) {
         repository.removeDevice(id)
         if (selectedId.value == id) {
-            savedStateHandle[CONSUMER_DEVICE_ID_KEY] = devices.value.first().id
+            devices.value.firstOrNull()?.let { savedStateHandle[CONSUMER_DEVICE_ID_KEY] = it.id }
         }
     }
 

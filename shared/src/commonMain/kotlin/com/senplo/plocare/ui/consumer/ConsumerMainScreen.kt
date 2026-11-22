@@ -12,6 +12,7 @@ import com.senplo.plocare.navigation.ConsumerTabItem
 import com.senplo.plocare.ui.components.PloCareBottomBar
 import com.senplo.plocare.ui.components.PloCareBottomBarItem
 import com.senplo.plocare.ui.consumer.dashboard.HomeDashboardScreen
+import com.senplo.plocare.ui.consumer.dashboard.NoPurifierScreen
 import com.senplo.plocare.ui.consumer.filtercare.FilterCareScreen
 import com.senplo.plocare.ui.consumer.mypage.MyPageScreen
 import com.senplo.plocare.ui.consumer.waterreport.WaterReportScreen
@@ -30,7 +31,8 @@ fun ConsumerMainScreen(
     onTabChange: (ConsumerTabItem) -> Unit,
     filterCareTargetIds: List<String>,
     onFilterCareTargetIdsChange: (List<String>) -> Unit,
-    snapshot: DashboardSnapshot,
+    /** Null when no purifier is registered. */
+    snapshot: DashboardSnapshot?,
     devices: List<PurifierDevice>,
     now: Instant,
     onSelectDevice: (String) -> Unit,
@@ -78,14 +80,23 @@ fun ConsumerMainScreen(
                     onOpenDeviceSettings = onOpenSettings,
                     onRemoveDevice = onRemoveDevice,
                 )
-                ConsumerTabItem.FILTER_CARE -> FilterCareScreen(
-                    snapshot = snapshot,
-                    preselectedFilterIds = filterCareTargetIds,
-                    onBookVisit = onBookVisit,
-                    onOpenPurchase = onOpenPurchase,
-                    onOpenSettings = onOpenSettings,
-                )
-                ConsumerTabItem.WATER_REPORT -> WaterReportScreen(snapshot = snapshot)
+                // Figma has no not-registered Filter/Report frames; they reuse the Dashboard one (459:1812).
+                ConsumerTabItem.FILTER_CARE -> if (snapshot == null) {
+                    NoPurifierScreen()
+                } else {
+                    FilterCareScreen(
+                        snapshot = snapshot,
+                        preselectedFilterIds = filterCareTargetIds,
+                        onBookVisit = onBookVisit,
+                        onOpenPurchase = onOpenPurchase,
+                        onOpenSettings = onOpenSettings,
+                    )
+                }
+                ConsumerTabItem.WATER_REPORT -> if (snapshot == null) {
+                    NoPurifierScreen()
+                } else {
+                    WaterReportScreen(snapshot = snapshot)
+                }
                 ConsumerTabItem.MY_PAGE -> MyPageScreen(
                     devices = devices,
                     onOpenDeviceSettings = onOpenDeviceSettings,

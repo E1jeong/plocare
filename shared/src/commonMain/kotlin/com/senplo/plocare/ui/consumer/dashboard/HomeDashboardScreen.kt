@@ -75,6 +75,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
 import plocare.shared.generated.resources.ic_error
+import plocare.shared.generated.resources.ic_format_color_reset
 import plocare.shared.generated.resources.ic_notifications_active
 import plocare.shared.generated.resources.ic_unfold_more
 import androidx.compose.foundation.layout.ColumnScope
@@ -97,10 +98,136 @@ import plocare.shared.generated.resources.ic_close
 import plocare.shared.generated.resources.ic_delete
 import kotlin.time.Instant
 
+/** Shows the purifier Dashboard, or the not-registered Dashboard (459:1812) when [snapshot] is null. */
+@Composable
+fun HomeDashboardScreen(
+    devices: List<PurifierDevice>,
+    snapshot: DashboardSnapshot?,
+    now: Instant,
+    onSelectDevice: (String) -> Unit,
+    onRefreshTelemetry: () -> Unit,
+    onRequestReplacement: (filterIds: List<String>) -> Unit,
+    onOpenDeviceSettings: () -> Unit,
+    onRemoveDevice: (String) -> Unit,
+) {
+    var addSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var removedToastVisible by remember { mutableStateOf(false) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (snapshot == null) {
+            NoPurifierContent(onAdd = { addSheetOpen = true })
+        } else {
+            PurifierDashboard(
+                devices = devices,
+                snapshot = snapshot,
+                now = now,
+                onSelectDevice = onSelectDevice,
+                onRefreshTelemetry = onRefreshTelemetry,
+                onRequestReplacement = onRequestReplacement,
+                onOpenDeviceSettings = onOpenDeviceSettings,
+                onRemoveDevice = { id ->
+                    onRemoveDevice(id)
+                    removedToastVisible = true
+                },
+                onOpenAddSheet = { addSheetOpen = true },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = removedToastVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 30.dp),
+        ) {
+            DashboardToast(text = "정수기를 제거했습니다")
+        }
+    }
+
+    LaunchedEffect(removedToastVisible) {
+        if (removedToastVisible) {
+            delay(TOAST_VISIBLE_MILLIS)
+            removedToastVisible = false
+        }
+    }
+
+    if (addSheetOpen) {
+        AddPurifierSheet(onDismiss = { addSheetOpen = false })
+    }
+}
+
+/** The not-registered screen for Consumer tabs that need a purifier; Figma draws only the Dashboard one. */
+@Composable
+fun NoPurifierScreen() {
+    var addSheetOpen by rememberSaveable { mutableStateOf(false) }
+    NoPurifierContent(onAdd = { addSheetOpen = true })
+    if (addSheetOpen) {
+        AddPurifierSheet(onDismiss = { addSheetOpen = false })
+    }
+}
+
+// Figma 01 대시보드(미등록) (459:1812)
+@Composable
+private fun NoPurifierContent(onAdd: () -> Unit) {
+    val colors = PloCareColor
+    val typography = PloCareTheme.typography
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, top = 160.dp, end = 16.dp, bottom = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(32.dp),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .background(colors.Primary.copy(alpha = 0.1f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_format_color_reset),
+                    contentDescription = null,
+                    tint = colors.Primary.copy(alpha = 0.7f),
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "등록된 정수기가 없습니다.",
+                    style = typography.titleLarge,
+                    color = colors.Black60Body,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    text = "정수기를 등록하고 필터를 관리해보세요",
+                    style = typography.bodyLarge,
+                    color = colors.Black60Body,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        // Figma button/medium with 40dp side padding (459:2020)
+        PloCareButton(
+            text = "정수기 추가",
+            onClick = onAdd,
+            modifier = Modifier.widthIn(min = 153.dp),
+        )
+    }
+}
+
 // Figma 01 대시보드 list layout (349:1675), switch sheet (349:1893), banner (380:2209)
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
-fun HomeDashboardScreen(
+private fun PurifierDashboard(
     devices: List<PurifierDevice>,
     snapshot: DashboardSnapshot,
     now: Instant,
@@ -109,6 +236,7 @@ fun HomeDashboardScreen(
     onRequestReplacement: (filterIds: List<String>) -> Unit,
     onOpenDeviceSettings: () -> Unit,
     onRemoveDevice: (String) -> Unit,
+    onOpenAddSheet: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val selected = snapshot.device
@@ -116,8 +244,6 @@ fun HomeDashboardScreen(
     var switcherOpen by rememberSaveable { mutableStateOf(false) }
     var dismissedBannerDeviceIds by rememberSaveable { mutableStateOf(listOf<String>()) }
     var pendingRemoveId by rememberSaveable { mutableStateOf<String?>(null) }
-    var addSheetOpen by rememberSaveable { mutableStateOf(false) }
-    var removedToastVisible by remember { mutableStateOf(false) }
 
     val banner = remember(snapshot) { replacementBanner(snapshot) }
         ?.takeIf { selected.id !in dismissedBannerDeviceIds }
@@ -232,27 +358,9 @@ fun HomeDashboardScreen(
                 onRemove = { id -> pendingRemoveId = id },
                 onAdd = {
                     switcherOpen = false
-                    addSheetOpen = true
+                    onOpenAddSheet()
                 },
             )
-        }
-
-        AnimatedVisibility(
-            visible = removedToastVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 30.dp),
-        ) {
-            DashboardToast(text = "정수기를 제거했습니다")
-        }
-    }
-
-    LaunchedEffect(removedToastVisible) {
-        if (removedToastVisible) {
-            delay(TOAST_VISIBLE_MILLIS)
-            removedToastVisible = false
         }
     }
 
@@ -263,13 +371,8 @@ fun HomeDashboardScreen(
                 pendingRemoveId = null
                 switcherOpen = false
                 onRemoveDevice(id)
-                removedToastVisible = true
             },
         )
-    }
-
-    if (addSheetOpen) {
-        AddPurifierSheet(onDismiss = { addSheetOpen = false })
     }
 }
 
@@ -615,8 +718,6 @@ private fun PurifierSwitchSheet(
     val typography = PloCareTheme.typography
     val shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
     val rowShape = RoundedCornerShape(12.dp)
-    // The last purifier cannot be removed until the zero-purifier screens exist.
-    val canRemove = devices.size > 1
 
     Column(
         modifier = Modifier
@@ -670,21 +771,19 @@ private fun PurifierSwitchSheet(
                             }
                         }
                     }
-                    if (canRemove) {
-                        Box(
-                            modifier = Modifier
-                                .padding(end = 4.dp)
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button, onClick = { onRemove(device.id) }),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(Res.drawable.ic_delete),
-                                contentDescription = "${device.nickname} 제거",
-                                tint = colors.Black60Body,
-                            )
-                        }
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 4.dp)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = { onRemove(device.id) }),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_delete),
+                            contentDescription = "${device.nickname} 제거",
+                            tint = colors.Black60Body,
+                        )
                     }
                 }
             }
