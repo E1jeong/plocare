@@ -10,7 +10,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.senplo.plocare.ui.login.LoginScreen
 import com.senplo.plocare.ui.login.PartnerSignupScreen
+import com.senplo.plocare.ui.settings.CompletedSettingsStore
+import com.senplo.plocare.ui.settings.FlowTestScreen
 import com.senplo.plocare.ui.settings.SettingsWizardScreen
+import com.senplo.plocare.ui.settings.settingsKey
 import com.senplo.plocare.ui.splash.SplashScreen
 import com.senplo.plocare.ui.theme.AppAudience
 import com.senplo.plocare.ui.theme.PloCareTheme
@@ -96,6 +99,30 @@ fun PloCareNavHost(
                     context = route,
                     onBack = { navController.popBackStack() },
                     onFinished = { navController.popBackStack() },
+                    onOpenFlowTest = { deviceTitle ->
+                        navController.navigate(
+                            Route.FlowTest(
+                                audience = route.audience,
+                                settingsKey = route.settingsKey,
+                                deviceTitle = deviceTitle,
+                            ),
+                        ) {
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
+        }
+
+        composable<Route.FlowTest> { entry ->
+            val route = entry.toRoute<Route.FlowTest>()
+            val audience = runCatching { AppAudience.valueOf(route.audience) }
+                .getOrDefault(AppAudience.USER)
+            PloCareTheme(audience = audience) {
+                FlowTestScreen(
+                    deviceTitle = route.deviceTitle,
+                    draft = CompletedSettingsStore.get(route.settingsKey),
+                    onBack = { navController.popBackStack() },
                 )
             }
         }

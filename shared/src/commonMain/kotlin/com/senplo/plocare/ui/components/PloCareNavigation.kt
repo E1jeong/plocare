@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
@@ -179,6 +180,7 @@ fun PloCareWizardHeader(
     totalSteps: Int,
     onBackClick: () -> Unit,
     onTestClick: (() -> Unit)? = null,
+    testEnabled: Boolean = true,
     testLabel: String = "테스트",
     backLabel: String = "뒤로",
     modifier: Modifier = Modifier,
@@ -235,7 +237,9 @@ fun PloCareWizardHeader(
                         )
                         .clip(pillShape)
                         .background(colors.White, pillShape)
-                        .clickable(role = Role.Button, onClick = onTestClick)
+                        .clickable(enabled = testEnabled, role = Role.Button, onClick = onTestClick)
+                        // No Figma disabled state: the pill dims like a disabled button.
+                        .alpha(if (testEnabled) 1f else 0.4f)
                         .padding(horizontal = 18.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),

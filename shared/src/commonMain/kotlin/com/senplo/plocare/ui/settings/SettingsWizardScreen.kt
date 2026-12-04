@@ -74,9 +74,21 @@ fun SettingsWizardScreen(
     context: Route.DeviceSettings,
     onBack: () -> Unit,
     onFinished: () -> Unit,
+    onOpenFlowTest: (deviceTitle: String) -> Unit = {},
 ) {
-    SettingsWizard(context = context, onBack = onBack, onFinished = onFinished)
+    SettingsWizard(
+        context = context,
+        onBack = onBack,
+        onFinished = onFinished,
+        onOpenFlowTest = onOpenFlowTest,
+        initialDraft = CompletedSettingsStore.get(context.settingsKey) ?: SettingsDraft(),
+    )
 }
+
+/** Identifies one settings target (audience, customer, device) for [CompletedSettingsStore]. */
+internal val Route.DeviceSettings.settingsKey: String
+    get() = "$audience/$customerId/$deviceId"
+
 
 /** [initialDraft] and the open flags set the starting state (default: step 1). */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -85,6 +97,7 @@ internal fun SettingsWizard(
     context: Route.DeviceSettings,
     onBack: () -> Unit,
     onFinished: () -> Unit,
+    onOpenFlowTest: (deviceTitle: String) -> Unit = {},
     initialDraft: SettingsDraft = SettingsDraft(),
     initialManualModelOpen: Boolean = false,
     initialScanGuideOpen: Boolean = false,
@@ -125,8 +138,10 @@ internal fun SettingsWizard(
             currentStep = draft.step.ordinal + 1,
             totalSteps = SettingsStep.entries.size,
             onBackClick = { goBack() },
-            // Figma keeps the `테스트` pill on step 1 only; what it runs is a feature-phase decision.
-            onTestClick = if (draft.step == SettingsStep.PURIFIER && !manualModelOpen) ({}) else null,
+            // Figma keeps the `테스트` pill on step 1 only. It opens the in-house flow test once the wizard
+            // has been finished and its values fill step 1 (user decision 2026-12-04).
+            onTestClick = if (draft.step == SettingsStep.PURIFIER && !manualModelOpen) ({ onOpenFlowTest(deviceTitle) }) else null,
+            testEnabled = draft.isComplete(),
         )
 
         Column(
@@ -185,7 +200,10 @@ internal fun SettingsWizard(
                     manualModelOpen = false
                 }
                 draft.step == SettingsStep.PURIFIER -> Triple("다음", true) { scanGuideOpen = true }
-                draft.step == SettingsStep.NETWORK -> Triple("완료", draft.canAdvance()) { onFinished() }
+                draft.step == SettingsStep.NETWORK -> Triple("완료", draft.canAdvance()) {
+                    CompletedSettingsStore.save(context.settingsKey, draft)
+                    onFinished()
+                }
                 else -> Triple("다음", draft.canAdvance()) { draft = draft.advance() }
             }
             PloCareButton(

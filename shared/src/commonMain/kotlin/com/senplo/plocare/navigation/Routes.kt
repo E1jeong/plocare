@@ -55,6 +55,15 @@ sealed interface Route {
         val customerId: String,
     ) : Route
 
+    /** In-house 1-minute flow test opened from the wizard `테스트` pill; no Figma frame (2026-12-04). */
+    @Serializable
+    data class FlowTest(
+        val audience: String,
+        /** The wizard's completed-settings key, so the test shows the configured model. */
+        val settingsKey: String,
+        val deviceTitle: String,
+    ) : Route
+
     @Serializable
     data class DeviceSettings(
         val audience: String,

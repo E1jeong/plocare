@@ -111,3 +111,21 @@ internal fun SettingsDraft.modelSummaryRows(): List<Pair<String, String>> {
 internal fun PurifierModelChoice.recognizedHeadline(): String = "$makerName• $modelName 으로 인식했어요"
 
 internal fun PurifierModelChoice.filterCountLine(): String = "필터 ${filters.size}개 구성이 자동으로 들어갑니다"
+
+/** The wizard is complete once the sensor, model, and Wi-Fi are all set; pressure has no picker yet. */
+internal fun SettingsDraft.isComplete(): Boolean =
+    sensorCode != null && model != null && wifiSsid.isNotBlank()
+
+/**
+ * Wizard results kept in memory per settings target until a device backend exists (NV-07). The plan
+ * assumes a finished wizard fills the step-1 values, which then enable the `테스트` pill.
+ */
+internal object CompletedSettingsStore {
+    private val drafts = mutableMapOf<String, SettingsDraft>()
+
+    fun get(key: String): SettingsDraft? = drafts[key]
+
+    fun save(key: String, draft: SettingsDraft) {
+        drafts[key] = draft.copy(step = SettingsStep.PURIFIER)
+    }
+}
