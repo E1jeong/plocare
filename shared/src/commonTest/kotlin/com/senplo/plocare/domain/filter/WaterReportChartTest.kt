@@ -58,7 +58,8 @@ class WaterReportChartTest {
     fun kitchenHistoryMatchesFigmaRows() {
         val kitchen = DashboardFixtures.kitchenPurifier(today, now)
         val history = buildWaterReportHistory(kitchen)
-        assertEquals(3, history.size)
+        // The first three rows are the Figma rows; two older samples sit behind the `더보기` fold.
+        assertEquals(5, history.size)
         assertEquals(
             WaterReportHistoryItem("8.12", "1단 세디먼트 카본", FilterType.SEDIMENT, "직접 교체"),
             history[0],

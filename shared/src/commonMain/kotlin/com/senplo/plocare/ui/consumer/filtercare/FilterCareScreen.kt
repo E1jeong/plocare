@@ -56,8 +56,6 @@ fun FilterCareScreen(
     onBookVisit: (List<String>) -> Unit = {},
     onOpenPurchase: (List<String>) -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    // The replacement-method section is built but hidden at first (user decision 2026-11-19, UI-06).
-    showReplacementMethods: Boolean = false,
     pricingPolicy: PricingPolicy = SamplePricingPolicy(),
 ) {
     val colors = PloCareColor
@@ -95,13 +93,12 @@ fun FilterCareScreen(
                 filterCount = snapshot.filters.size,
                 onOpenSettings = onOpenSettings,
             )
-            if (showReplacementMethods) {
-                ReplacementMethodSection(
-                    pricingPolicy = pricingPolicy,
-                    onOpenPurchase = { onOpenPurchase(targetIds) },
-                    onBookVisit = { onBookVisit(targetIds) },
-                )
-            }
+            // Shown again after the 2026-11-19 hide (user decision 2026-12-04).
+            ReplacementMethodSection(
+                pricingPolicy = pricingPolicy,
+                onOpenPurchase = { onOpenPurchase(targetIds) },
+                onBookVisit = { onBookVisit(targetIds) },
+            )
             FilterStatusSection(snapshot = snapshot)
         }
     }

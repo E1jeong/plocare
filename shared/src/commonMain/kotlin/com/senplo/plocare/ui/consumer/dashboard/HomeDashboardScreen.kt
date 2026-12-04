@@ -242,25 +242,21 @@ private fun PurifierDashboard(
     val selected = snapshot.device
     var isRefreshing by remember { mutableStateOf(false) }
     var switcherOpen by rememberSaveable { mutableStateOf(false) }
-    var dismissedBannerDeviceIds by rememberSaveable { mutableStateOf(listOf<String>()) }
     var pendingRemoveId by rememberSaveable { mutableStateOf<String?>(null) }
+    var exitForecastOpen by rememberSaveable { mutableStateOf(false) }
 
+    // The banner stays while its filter is due; it no longer closes by itself (user decision 2026-12-04).
     val banner = remember(snapshot) { replacementBanner(snapshot) }
-        ?.takeIf { selected.id !in dismissedBannerDeviceIds }
     // Keeps the last banner on screen while its exit animation runs.
     var lastBanner by remember { mutableStateOf(banner) }
     if (banner != null) lastBanner = banner
 
+    // Back on the Dashboard opens the replacement-forecast modal (74:298) before leaving the app
+    // (user decision 2026-12-04). Platforms without an app exit keep their default Back.
+    val exitApp = rememberAppExit()
+    val forecast = remember(snapshot) { replacementForecast(snapshot) }
+    BackHandler(enabled = exitApp != null && forecast != null && !switcherOpen) { exitForecastOpen = true }
     BackHandler(enabled = switcherOpen) { switcherOpen = false }
-
-    // Screen-flow spec 4.1: the banner pushes the content down, then closes.
-    val bannerFilterId = banner?.filterId
-    LaunchedEffect(selected.id, bannerFilterId) {
-        if (bannerFilterId != null) {
-            delay(BANNER_VISIBLE_MILLIS)
-            dismissedBannerDeviceIds = dismissedBannerDeviceIds + selected.id
-        }
-    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         PullToRefreshBox(
@@ -292,10 +288,7 @@ private fun PurifierDashboard(
                         ReplacementBanner(
                             copy = copy,
                             // Tapping leads to the purchase/replacement choice for that filter.
-                            onOpen = {
-                                dismissedBannerDeviceIds = dismissedBannerDeviceIds + selected.id
-                                onRequestReplacement(listOf(copy.filterId))
-                            },
+                            onOpen = { onRequestReplacement(listOf(copy.filterId)) },
                             modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                         )
                     }
@@ -371,6 +364,21 @@ private fun PurifierDashboard(
                 pendingRemoveId = null
                 switcherOpen = false
                 onRemoveDevice(id)
+            },
+        )
+    }
+
+    if (exitForecastOpen && exitApp != null && forecast != null) {
+        ReplacementForecastDialog(
+            copy = forecast,
+            onDismiss = { exitForecastOpen = false },
+            onExitApp = {
+                exitForecastOpen = false
+                exitApp()
+            },
+            onReplace = {
+                exitForecastOpen = false
+                onRequestReplacement(listOf(forecast.filterId))
             },
         )
     }
@@ -878,10 +886,7 @@ private fun RemovePurifierDialog(
     }
 }
 
-/**
- * Replacement-forecast modal (74:298). UI only: when it appears and what `앱 나가기` does are
- * feature-phase decisions, so no screen opens it yet.
- */
+/** Replacement-forecast modal (74:298), opened by Back on the Dashboard; `앱 나가기` leaves the app. */
 @Composable
 internal fun ReplacementForecastDialog(
     copy: ReplacementForecastCopy,

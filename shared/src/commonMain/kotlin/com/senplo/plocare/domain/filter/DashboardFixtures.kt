@@ -132,6 +132,20 @@ object DashboardFixtures {
                     source = ReplacementSource.SELF,
                     cumulativeL = 1_940.0,
                 ),
+                // Older samples beyond the three Figma rows so the Water Report `더보기` fold is reachable.
+                FilterReplacementRecord(
+                    replacedOn = LocalDate(2025, 6, 20),
+                    filterIds = listOf("kitchen-3"),
+                    source = ReplacementSource.PARTNER,
+                    technicianMaskedName = "김*수",
+                    cumulativeL = 1_150.0,
+                ),
+                FilterReplacementRecord(
+                    replacedOn = LocalDate(2025, 2, 10),
+                    filterIds = listOf("kitchen-1"),
+                    source = ReplacementSource.SELF,
+                    cumulativeL = 480.0,
+                ),
             ),
         )
     }

@@ -21,9 +21,6 @@ internal const val GAUGE_CELL_COUNT = 10
  */
 internal const val PURCHASE_LEAD_DAYS = 7
 
-/** The banner pushes the content down, then closes (screen-flow spec 4.1); the delay is not specified anywhere. */
-internal const val BANNER_VISIBLE_MILLIS = 5_000L
-
 // Figma 349:1675 gauge: cell fill opacity rises in pairs (30/50/70/85/100%).
 private val gaugeCellAlphas = listOf(0.3f, 0.3f, 0.5f, 0.5f, 0.7f, 0.7f, 0.85f, 0.85f, 1f, 1f)
 

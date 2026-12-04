@@ -42,6 +42,19 @@ import com.senplo.plocare.domain.filter.buildWaterReportHistory
 import com.senplo.plocare.ui.consumer.dashboard.HeaderChip
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.Role
+import org.jetbrains.compose.resources.painterResource
+import plocare.shared.generated.resources.Res
+import plocare.shared.generated.resources.ic_chevron_down
 
 // Figma 05 물 사용 리포트: profit with history (79:3806), loss before break-even without history (94:4652)
 @Composable
@@ -138,7 +151,7 @@ fun WaterReportScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 SectionTitle("교체 이력")
-                HistoryCard(history)
+                HistoryCard(history, collapsedCount = HISTORY_COLLAPSED_COUNT)
             }
         }
     }
@@ -306,12 +319,24 @@ private fun CostRow(label: String, value: String) {
     }
 }
 
+// The Water Report shows the latest three records and folds the rest (user decision 2026-12-04).
+private const val HISTORY_COLLAPSED_COUNT = 3
+
 // History card (94:4584); empty state (94:4718) keeps the 124dp card. The Partner work record reuses it.
+// With [collapsedCount], only the first (latest) rows show until the in-house `더보기` row expands
+// the rest; Figma has no frame for it.
 @Composable
-internal fun HistoryCard(history: List<WaterReportHistoryItem>, modifier: Modifier = Modifier) {
+internal fun HistoryCard(
+    history: List<WaterReportHistoryItem>,
+    modifier: Modifier = Modifier,
+    collapsedCount: Int? = null,
+) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     val shape = RoundedCornerShape(12.dp)
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val hiddenCount = if (collapsedCount == null) 0 else (history.size - collapsedCount).coerceAtLeast(0)
+    val visibleHistory = if (collapsedCount != null && !expanded) history.take(collapsedCount) else history
     if (history.isEmpty()) {
         Box(
             modifier = modifier
@@ -332,7 +357,7 @@ internal fun HistoryCard(history: List<WaterReportHistoryItem>, modifier: Modifi
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        history.forEach { item ->
+        visibleHistory.forEach { item ->
             Row(
                 modifier = Modifier.semantics(mergeDescendants = true) {},
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -358,6 +383,34 @@ internal fun HistoryCard(history: List<WaterReportHistoryItem>, modifier: Modifi
                     )
                 }
                 Text(text = item.sourceLabel, style = typography.labelMidMedium, color = colors.Primary)
+            }
+        }
+        if (hiddenCount > 0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = if (expanded) "교체 이력 접기" else "교체 이력 더보기",
+                    ) { expanded = !expanded },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (expanded) "접기" else "더보기 ${hiddenCount}건",
+                    style = typography.labelMidMedium,
+                    color = colors.Black50Muted,
+                )
+                Icon(
+                    painter = painterResource(Res.drawable.ic_chevron_down),
+                    contentDescription = null,
+                    tint = colors.Black50Muted,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .rotate(if (expanded) 180f else 0f),
+                )
             }
         }
     }
