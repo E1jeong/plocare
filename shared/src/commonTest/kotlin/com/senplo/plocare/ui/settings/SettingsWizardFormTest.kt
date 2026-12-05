@@ -1,14 +1,22 @@
 package com.senplo.plocare.ui.settings
 
 import com.senplo.plocare.navigation.Route
+import com.senplo.plocare.sensor.SensorLabel
+import com.senplo.plocare.sensor.SensorNotFoundException
+import com.senplo.plocare.sensor.SensorSessionException
+import com.senplo.plocare.sensor.WifiFailure
+import com.senplo.plocare.sensor.WifiSetupException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SettingsWizardFormTest {
+    private val LABEL = """{"ver":"v1","name":"SENPLO_E0EFF4","pop":"abcd1234","transport":"ble"}"""
+
     @Test
     fun consumerSettingsRouteNeverCarriesPartnerContext() {
         val route = Route.DeviceSettings.consumer("device-kitchen")
@@ -38,36 +46,84 @@ class SettingsWizardFormTest {
     }
 
     @Test
-    fun eachScanStepNeedsItsCodeBeforeMovingOn() {
+    fun eachScanStepNeedsTheSensorToAcceptItsValue() {
         assertTrue(SettingsDraft().canAdvance())
 
         val sensorStep = SettingsDraft(step = SettingsStep.SENSOR)
         assertFalse(sensorStep.canAdvance())
-        val sensor = assertNotNull(sensorStep.applyScan(ScanTarget.SENSOR, "  A12 "))
-        assertEquals("A12", sensor.sensorCode)
+        val connect = assertIs<SensorRequest.Connect>(parseScan(ScanTarget.SENSOR, LABEL))
+        assertEquals(SensorLabel("SENPLO_E0EFF4", "abcd1234"), connect.label)
+        assertFalse(sensorStep.hasAccepted(connect))
+        val sensor = sensorStep.accept(connect)
+        assertEquals("SENPLO_E0EFF4", sensor.sensorCode)
+        assertEquals(connect.label, sensor.sensorLabel())
+        assertTrue(sensor.hasAccepted(connect))
         assertTrue(sensor.canAdvance())
 
         val modelStep = sensor.advance()
         assertFalse(modelStep.canAdvance())
-        val model = assertNotNull(modelStep.applyScan(ScanTarget.MODEL, "CHP-7300R"))
-        assertEquals("CHP-7300R", model.scannedModelCode)
-        assertEquals(sampleModelChoice, model.model)
-        assertTrue(model.canAdvance())
+        val model = assertIs<SensorRequest.Model>(parseScan(ScanTarget.MODEL, " CHP-7300R "))
+        assertEquals(SensorRequest.Model("CHP-7300R", sampleModelChoice, scanned = true), model)
+        val modelSet = modelStep.accept(model)
+        assertEquals("CHP-7300R", modelSet.scannedModelCode)
+        assertEquals(sampleModelChoice, modelSet.model)
+        assertTrue(modelSet.canAdvance())
 
-        val networkStep = model.advance()
+        val networkStep = modelSet.advance()
         assertFalse(networkStep.canAdvance())
-        val wifi = assertNotNull(networkStep.applyScan(ScanTarget.WIFI, "WIFI:T:WPA;S:PloCare_5G;P:secret123;;"))
-        assertEquals("PloCare_5G", wifi.wifiSsid)
-        assertEquals("secret123", wifi.wifiPassword)
-        assertTrue(wifi.canAdvance())
+        val wifi = assertIs<SensorRequest.Wifi>(parseScan(ScanTarget.WIFI, "WIFI:T:WPA;S:PloCare_5G;P:secret123;;"))
+        val wifiSet = networkStep.accept(wifi)
+        assertEquals("PloCare_5G", wifiSet.wifiSsid)
+        assertEquals("secret123", wifiSet.wifiPassword)
+        assertTrue(wifiSet.canAdvance())
+        assertTrue(wifiSet.isComplete())
     }
 
     @Test
-    fun unusableScanTextLeavesDraftUnchanged() {
-        val draft = SettingsDraft()
-        assertNull(draft.applyScan(ScanTarget.SENSOR, "   "))
-        assertNull(draft.applyScan(ScanTarget.MODEL, ""))
-        assertNull(draft.applyScan(ScanTarget.WIFI, "https://example.com"))
+    fun manualModelStoresTheModelName() {
+        val request = manualModelRequest()
+        assertEquals("A-IN900", request.code)
+        assertFalse(request.scanned)
+        val draft = SettingsDraft(scannedModelCode = "OLD").accept(request)
+        assertEquals(sampleModelChoice, draft.model)
+        assertNull(draft.scannedModelCode)
+        assertTrue(draft.hasAccepted(request))
+    }
+
+    @Test
+    fun anotherSensorDropsEarlierModelAndWifi() {
+        val done = SettingsDraft(
+            sensorCode = "SENPLO_E0EFF4",
+            sensorPop = "abcd1234",
+            scannedModelCode = "CHP-7300R",
+            model = sampleModelChoice,
+            wifiSsid = "Home",
+            wifiPassword = "pw",
+        )
+        val same = done.accept(SensorRequest.Connect(SensorLabel("SENPLO_E0EFF4", "abcd1234")))
+        assertEquals(done, same)
+        val other = done.accept(SensorRequest.Connect(SensorLabel("SENPLO_000001", "11112222")))
+        assertEquals("SENPLO_000001", other.sensorCode)
+        assertNull(other.model)
+        assertEquals("", other.wifiSsid)
+        assertFalse(other.isComplete())
+    }
+
+    @Test
+    fun unusableScanTextIsIgnored() {
+        assertNull(parseScan(ScanTarget.SENSOR, "   "))
+        assertNull(parseScan(ScanTarget.SENSOR, "A12"))
+        assertNull(parseScan(ScanTarget.MODEL, ""))
+        assertNull(parseScan(ScanTarget.MODEL, "X".repeat(33)))
+        assertNull(parseScan(ScanTarget.WIFI, "https://example.com"))
+    }
+
+    @Test
+    fun failuresHaveKoreanMessages() {
+        assertTrue("비밀번호" in WifiSetupException(WifiFailure.AUTH).sensorFailureMessage())
+        assertTrue("찾지 못했어요" in SensorNotFoundException("SENPLO_E0EFF4").sensorFailureMessage())
+        assertTrue("라벨 QR" in SensorSessionException("PoP mismatch").sensorFailureMessage())
+        assertTrue("다시 시도" in IllegalStateException("x").sensorFailureMessage())
     }
 
     @Test

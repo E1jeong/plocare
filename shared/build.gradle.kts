@@ -1,5 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -48,7 +50,21 @@ kotlin {
        }
     }
     
+    // "ble" holds the Kable sensor transport for Android and iOS; JVM and wasmJs supply fallbacks.
+    @OptIn(ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("ble") {
+                withCompilations { it.target.platformType == KotlinPlatformType.androidJvm }
+                withIos()
+            }
+        }
+    }
+
     sourceSets {
+        getByName("bleMain").dependencies {
+            implementation(libs.kable.core)
+        }
         androidMain.dependencies {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
@@ -69,10 +85,13 @@ kotlin {
             implementation(libs.androidx.camera.view)
             implementation(libs.androidx.camera.mlkit.vision)
             implementation(libs.mlkit.barcode.scanning)
+
+            implementation(libs.cryptography.provider.jdk.bc)
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
             implementation(libs.kable.core)
+            implementation(libs.cryptography.provider.optimal)
         }
         jvmMain.dependencies {
             implementation(libs.ktor.client.okhttp)
@@ -116,9 +135,21 @@ kotlin {
             // Coil
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
+
+            // Sensor BLE session crypto; each platform adds its provider
+            implementation(libs.cryptography.core)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+        }
+        jvmTest.dependencies {
+            implementation(libs.cryptography.provider.jdk.bc)
+        }
+        // Sensor BLE check against a real board: connectedAndroidDeviceTest with the label PoP as runner argument
+        getByName("androidDeviceTest").dependencies {
+            implementation(libs.kotlin.test)
+            implementation(libs.androidx.testExt.junit)
+            implementation(libs.androidx.testRunner)
         }
     }
 }

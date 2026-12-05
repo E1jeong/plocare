@@ -23,13 +23,16 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +54,9 @@ import com.senplo.plocare.domain.filter.DashboardFixtures
 import com.senplo.plocare.domain.filter.MakerGroup
 import com.senplo.plocare.navigation.Route
 import com.senplo.plocare.scanner.CodeScannerView
+import com.senplo.plocare.sensor.SensorSetupSession
+import com.senplo.plocare.sensor.rememberBluetoothPermission
+import com.senplo.plocare.sensor.sensorBleSupported
 import com.senplo.plocare.ui.components.PloCareBottomSheet
 import com.senplo.plocare.ui.components.PloCareButton
 import com.senplo.plocare.ui.components.PloCareButtonSize
@@ -58,6 +64,8 @@ import com.senplo.plocare.ui.components.PloCareChip
 import com.senplo.plocare.ui.components.PloCareWizardHeader
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
 import plocare.shared.generated.resources.ic_check_thin
@@ -65,9 +73,10 @@ import plocare.shared.generated.resources.ic_chevron_down
 import plocare.shared.generated.resources.ic_chevron_forward
 
 /**
- * Figma 4-step purifier settings (79:2246, 79:3086, 79:3305 / 94:4155, 94:4460). UI only: BLE, model
- * write, and Wi-Fi transfer are not wired, and destinations Figma does not draw (pressure options,
- * nearby sensor list, manual Wi-Fi entry) do nothing yet.
+ * Figma 4-step purifier settings (79:2246, 79:3086, 79:3305 / 94:4155, 94:4460). Steps 2–4 send the
+ * scanned value to the sensor over BLE and move on only after the sensor accepts it (user decision
+ * 2026-12-05). Destinations Figma does not draw (pressure options, nearby sensor list, manual Wi-Fi
+ * entry) do nothing yet.
  */
 @Composable
 fun SettingsWizardScreen(
@@ -105,6 +114,63 @@ internal fun SettingsWizard(
     var draft by remember { mutableStateOf(initialDraft) }
     var manualModelOpen by rememberSaveable { mutableStateOf(initialManualModelOpen) }
     var scanGuideOpen by rememberSaveable { mutableStateOf(initialScanGuideOpen) }
+    val setup = remember { SensorSetupSession() }
+    DisposableEffect(setup) { onDispose { setup.release() } }
+    val bluetooth = rememberBluetoothPermission()
+    val scope = rememberCoroutineScope()
+    var task by remember { mutableStateOf<SensorTask?>(null) }
+
+    fun send(request: SensorRequest) {
+        if (task is SensorTask.Working) return
+        if (!sensorBleSupported) {
+            task = SensorTask.Failed(request, BLE_UNSUPPORTED_MESSAGE)
+            return
+        }
+        val label = (request as? SensorRequest.Connect)?.label ?: draft.sensorLabel()
+        if (label == null) {
+            task = SensorTask.Failed(request, SENSOR_FIRST_MESSAGE)
+            return
+        }
+        bluetooth.request { granted ->
+            if (!granted) {
+                task = SensorTask.Failed(request, BLE_PERMISSION_MESSAGE)
+                return@request
+            }
+            task = SensorTask.Working(request)
+            scope.launch {
+                task = try {
+                    val accepted = when (request) {
+                        is SensorRequest.Connect -> setup.connect(label).let { true }
+                        is SensorRequest.Model -> setup.writeModel(label, request.code)
+                        is SensorRequest.Wifi -> setup.provisionWifi(label, request.ssid, request.password).let { true }
+                    }
+                    if (accepted) {
+                        draft = draft.accept(request)
+                        null
+                    } else {
+                        SensorTask.Failed(request, MODEL_REJECTED_MESSAGE)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    SensorTask.Failed(request, e.sensorFailureMessage())
+                }
+            }
+        }
+    }
+
+    fun onScan(target: ScanTarget, raw: String) {
+        val request = parseScan(target, raw) ?: return
+        if (draft.hasAccepted(request)) return
+        // The camera reports the same code repeatedly; after a failure only `다시 시도` resends it.
+        if ((task as? SensorTask.Failed)?.request == request) return
+        send(request)
+    }
+
+    fun retry(failed: SensorTask.Failed) {
+        task = null
+        send(failed.request)
+    }
     val deviceNickname = remember(context.deviceId, context.deviceNickname) {
         context.deviceNickname.ifBlank {
             when (context.deviceId) {
@@ -150,6 +216,7 @@ internal fun SettingsWizard(
                 .verticalScroll(rememberScrollState())
                 .padding(start = 12.dp, top = 24.dp, end = 12.dp, bottom = 12.dp),
         ) {
+            val stepTask = task?.takeIf { it.request.step == draft.step }
             WizardCard {
                 when {
                     manualModelOpen -> ManualModelContent()
@@ -159,9 +226,14 @@ internal fun SettingsWizard(
                         guide = "센서에 붙은 QR 또는 바코드를 비춰 주세요",
                         target = ScanTarget.SENSOR,
                         showToast = true,
-                        onCode = { code -> draft.applyScan(ScanTarget.SENSOR, code)?.let { draft = it } },
+                        onCode = { code -> onScan(ScanTarget.SENSOR, code) },
                     ) {
-                        draft.sensorCode?.let { SensorFoundBox(it) }
+                        when {
+                            stepTask is SensorTask.Working ->
+                                SensorFoundBox((stepTask.request as SensorRequest.Connect).label.name, badge = "연결중")
+                            stepTask is SensorTask.Failed -> SensorFailedBox(stepTask.message) { retry(stepTask) }
+                            else -> draft.sensorCode?.let { SensorFoundBox(it, badge = "연결됨") }
+                        }
                         FallbackRow(title = "코드가 안보이나요?", action = "주변 센서 목록에서 고르기", onClick = {})
                     }
                     draft.step == SettingsStep.MODEL -> ScanStepContent(
@@ -169,9 +241,13 @@ internal fun SettingsWizard(
                         guide = "정수기 모델 라벨의 QR 또는 바코드를 비춰주세요",
                         target = ScanTarget.MODEL,
                         showToast = false,
-                        onCode = { code -> draft.applyScan(ScanTarget.MODEL, code)?.let { draft = it } },
+                        onCode = { code -> onScan(ScanTarget.MODEL, code) },
                     ) {
-                        draft.model?.let { ModelRecognizedBox(it) }
+                        when {
+                            stepTask is SensorTask.Working -> SensorWorkingBox(stepTask.request.workingMessage())
+                            stepTask is SensorTask.Failed -> SensorFailedBox(stepTask.message) { retry(stepTask) }
+                            else -> draft.model?.let { ModelRecognizedBox(it) }
+                        }
                         FallbackRow(title = "코드가 없나요?", action = "목록에서 직접 고르기", onClick = { manualModelOpen = true })
                     }
                     else -> ScanStepContent(
@@ -179,8 +255,13 @@ internal fun SettingsWizard(
                         guide = "공유기 QR을 비추면 센서가 집 Wi-Fi에 연결해요",
                         target = ScanTarget.WIFI,
                         showToast = true,
-                        onCode = { code -> draft.applyScan(ScanTarget.WIFI, code)?.let { draft = it } },
+                        onCode = { code -> onScan(ScanTarget.WIFI, code) },
                     ) {
+                        when {
+                            stepTask is SensorTask.Working -> SensorWorkingBox(stepTask.request.workingMessage())
+                            stepTask is SensorTask.Failed -> SensorFailedBox(stepTask.message) { retry(stepTask) }
+                            draft.wifiSsid.isNotBlank() -> WifiConnectedBox(draft.wifiSsid)
+                        }
                         FallbackRow(title = "QR이 없나요?", action = "Wi-Fi 이름• 비밀번호 직접 입력", onClick = {})
                     }
                 }
@@ -195,16 +276,17 @@ internal fun SettingsWizard(
                 .padding(horizontal = 12.dp, vertical = 24.dp),
         ) {
             val (label, enabled, action) = when {
-                manualModelOpen -> Triple("이 모델로 설정", true) {
-                    draft = draft.copy(model = sampleModelChoice)
+                manualModelOpen -> Triple("이 모델로 설정", task !is SensorTask.Working) {
                     manualModelOpen = false
+                    val request = manualModelRequest()
+                    if (!draft.hasAccepted(request)) send(request)
                 }
                 draft.step == SettingsStep.PURIFIER -> Triple("다음", true) { scanGuideOpen = true }
-                draft.step == SettingsStep.NETWORK -> Triple("완료", draft.canAdvance()) {
+                draft.step == SettingsStep.NETWORK -> Triple("완료", draft.canAdvance() && task !is SensorTask.Working) {
                     CompletedSettingsStore.save(context.settingsKey, draft)
                     onFinished()
                 }
-                else -> Triple("다음", draft.canAdvance()) { draft = draft.advance() }
+                else -> Triple("다음", draft.canAdvance() && task !is SensorTask.Working) { draft = draft.advance() }
             }
             PloCareButton(
                 text = label,
@@ -225,6 +307,15 @@ internal fun SettingsWizard(
             },
         )
     }
+}
+
+/** The BLE request in progress or the last failed one; success clears it and updates the draft. */
+private sealed interface SensorTask {
+    val request: SensorRequest
+
+    data class Working(override val request: SensorRequest) : SensorTask
+
+    data class Failed(override val request: SensorRequest, val message: String) : SensorTask
 }
 
 @Composable
@@ -411,9 +502,9 @@ private fun StatusBox(
 private val statusTitleStyle @Composable get() =
     PloCareTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
 
-// 79:3086 found state with the `연결중` badge (BLE is not wired, so it never turns connected)
+// 79:3086 found state with the `연결중` badge; `연결됨` (no Figma frame) once the session is up
 @Composable
-private fun SensorFoundBox(sensorCode: String) {
+private fun SensorFoundBox(sensorCode: String, badge: String) {
     val colors = PloCareColor
     StatusBox {
         Row(
@@ -425,13 +516,52 @@ private fun SensorFoundBox(sensorCode: String) {
             Text(text = "센서 ${sensorCode}를 찾았어요", style = statusTitleStyle, color = colors.Primary)
         }
         Text(
-            text = "연결중",
+            text = badge,
             style = badgeTextStyle(),
             color = colors.Primary,
             modifier = Modifier
                 .background(colors.PrimaryTint, RoundedCornerShape(4.dp))
                 .padding(horizontal = 6.dp),
         )
+    }
+}
+
+// BLE progress and result boxes have no Figma frame; they reuse the StatusBox style.
+@Composable
+private fun SensorWorkingBox(message: String) {
+    StatusBox {
+        CircularProgressIndicator(
+            modifier = Modifier.size(18.dp),
+            color = PloCareColor.GradientMain,
+            strokeWidth = 2.dp,
+        )
+        Text(text = message, style = statusTitleStyle, color = PloCareColor.Primary, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun WifiConnectedBox(ssid: String) {
+    val colors = PloCareColor
+    StatusBox {
+        Icon(painter = painterResource(Res.drawable.ic_check_thin), contentDescription = null, tint = colors.GradientMain)
+        Text(text = "센서가 ${ssid}에 연결했어요", style = statusTitleStyle, color = colors.Primary, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun SensorFailedBox(message: String, onRetry: () -> Unit) {
+    val colors = PloCareColor
+    val shape = RoundedCornerShape(8.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.StatusAlertContainer, shape)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(text = message, style = PloCareTheme.typography.labelMid, color = colors.TextMain)
+        PloCareButton(text = "다시 시도", onClick = onRetry, size = PloCareButtonSize.Small)
     }
 }
 

@@ -1,0 +1,66 @@
+package com.senplo.plocare.sensor
+
+import com.juul.kable.DiscoveredCharacteristic
+import com.juul.kable.Filter
+import com.juul.kable.Peripheral
+import com.juul.kable.Scanner
+import com.juul.kable.UnmetRequirementException
+import com.juul.kable.WriteType
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration
+import kotlin.uuid.Uuid
+
+actual val sensorBleSupported: Boolean = true
+
+actual suspend fun connectSensor(name: String, timeout: Duration): SensorLink {
+    val advertisement = try {
+        withTimeoutOrNull(timeout) {
+            Scanner { filters { match { this.name = Filter.Name.Exact(name) } } }.advertisements.first()
+        }
+    } catch (e: UnmetRequirementException) {
+        throw BluetoothUnavailableException(e)
+    } ?: throw SensorNotFoundException(name)
+
+    val peripheral = Peripheral(advertisement)
+    try {
+        peripheral.connect()
+        return KableSensorLink(peripheral, mapEndpoints(peripheral))
+    } catch (e: Throwable) {
+        withContext(NonCancellable) { runCatching { peripheral.disconnect() } }
+        peripheral.close()
+        throw e
+    }
+}
+
+/** Maps each endpoint name from its User Description descriptor (`0x2901`); the UUIDs follow registration order. */
+private suspend fun mapEndpoints(peripheral: Peripheral): Map<String, DiscoveredCharacteristic> {
+    val service = peripheral.services.value
+        ?.firstOrNull { it.serviceUuid == SERVICE_UUID }
+        ?: throw SensorException("Sensor service not found")
+    return service.characteristics.mapNotNull { characteristic ->
+        characteristic.descriptors.firstOrNull { it.descriptorUuid == USER_DESCRIPTION_UUID }
+            ?.let { peripheral.read(it).decodeToString() to characteristic }
+    }.toMap()
+}
+
+private class KableSensorLink(
+    private val peripheral: Peripheral,
+    private val endpoints: Map<String, DiscoveredCharacteristic>,
+) : SensorLink {
+    override suspend fun exchange(endpoint: String, request: ByteArray): ByteArray {
+        val characteristic = endpoints[endpoint] ?: throw SensorException("Endpoint $endpoint not found")
+        peripheral.write(characteristic, request, WriteType.WithResponse)
+        return peripheral.read(characteristic)
+    }
+
+    override suspend fun close() {
+        withContext(NonCancellable) { runCatching { peripheral.disconnect() } }
+        peripheral.close()
+    }
+}
+
+private val SERVICE_UUID = Uuid.parse(SensorProtocol.SERVICE_UUID)
+private val USER_DESCRIPTION_UUID = Uuid.parse("00002901-0000-1000-8000-00805f9b34fb")

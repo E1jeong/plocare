@@ -1,0 +1,85 @@
+package com.senplo.plocare.sensor
+
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class SensorSetupSessionTest {
+    private val label = SensorLabel("SENPLO_E0EFF4", "abcd1234")
+
+    private class Links(private val make: () -> FakeSensor) {
+        val opened = mutableListOf<FakeSensor>()
+
+        suspend fun connect(name: String): SensorLink {
+            check(name == "SENPLO_E0EFF4")
+            return make().also { opened += it }
+        }
+    }
+
+    @Test
+    fun setupRunsModelAndWifiOnOneLinkThenClosesIt(): Unit = runBlocking {
+        val links = Links { FakeSensor("abcd1234", wifiStates = listOf(2, 1, 0)) }
+        val setup = SensorSetupSession(links::connect)
+        setup.connect(label)
+        assertTrue(setup.writeModel(label, "A-IN900"))
+        setup.provisionWifi(label, "Home", "secret", pollInterval = POLL)
+
+        val sensor = links.opened.single()
+        assertEquals("A-IN900", sensor.model)
+        assertEquals("Home" to "secret", sensor.wifiConfig)
+        assertEquals(0, sensor.wifiResets)
+        // After Wi-Fi success the sensor restarts BLE on disconnect, so the link is closed.
+        assertTrue(sensor.closed)
+
+        // A later request reconnects with the stored label.
+        assertTrue(setup.writeModel(label, "B-200"))
+        assertEquals(2, links.opened.size)
+        assertEquals("B-200", links.opened.last().model)
+        setup.close()
+        assertTrue(links.opened.last().closed)
+    }
+
+    @Test
+    fun wrongWifiPasswordResetsTheSensorAndKeepsTheSession(): Unit = runBlocking {
+        val links = Links { FakeSensor("abcd1234", wifiStates = listOf(1, 3), failReason = 0) }
+        val setup = SensorSetupSession(links::connect)
+        setup.connect(label)
+        val error = assertFailsWith<WifiSetupException> { setup.provisionWifi(label, "Home", "wrong", pollInterval = POLL) }
+        assertEquals(WifiFailure.AUTH, error.reason)
+        val sensor = links.opened.single()
+        assertEquals(1, sensor.wifiResets)
+        assertTrue(!sensor.closed)
+        // The same session can send the model afterwards.
+        assertTrue(setup.writeModel(label, "A-IN900"))
+        assertEquals(1, links.opened.size)
+    }
+
+    @Test
+    fun wifiTimeoutResetsTheSensor(): Unit = runBlocking {
+        val links = Links { FakeSensor("abcd1234", wifiStates = listOf(1)) }
+        val client = SensorClient(links.connect("SENPLO_E0EFF4"))
+        client.startSession("abcd1234")
+        val error = assertFailsWith<WifiSetupException> {
+            client.provisionWifi("Home", "pw", timeout = kotlin.time.Duration.parse("50ms"), pollInterval = POLL)
+        }
+        assertEquals(WifiFailure.TIMEOUT, error.reason)
+        assertEquals(1, links.opened.single().wifiResets)
+    }
+
+    @Test
+    fun wrongPopAndOldFirmwareCloseTheLink(): Unit = runBlocking {
+        val wrongPop = Links { FakeSensor("99999999") }
+        assertFailsWith<SensorSessionException> { SensorSetupSession(wrongPop::connect).connect(label) }
+        assertTrue(wrongPop.opened.single().closed)
+
+        val oldFirmware = Links { FakeSensor("abcd1234", protoVer = """{"prov":{"ver":"v1.1","sec_ver":1}}""") }
+        assertFailsWith<UnsupportedSensorException> { SensorSetupSession(oldFirmware::connect).connect(label) }
+        assertTrue(oldFirmware.opened.single().closed)
+    }
+
+    private companion object {
+        val POLL = kotlin.time.Duration.parse("1ms")
+    }
+}

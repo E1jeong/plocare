@@ -1,0 +1,148 @@
+package com.senplo.plocare.sensor
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.random.Random
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+
+/** One GATT connection to a sensor. Each endpoint is a characteristic: write the request, then read the response. */
+interface SensorLink {
+    suspend fun exchange(endpoint: String, request: ByteArray): ByteArray
+
+    suspend fun close()
+}
+
+/**
+ * Sensor protocol over a [SensorLink]: `proto-ver`, the Security 1 session, `senplo-model`, and `senplo-cmd`.
+ * Calls run one at a time because both directions share one CTR stream. After a session error the link is closed,
+ * because the sensor does not advertise while a link is up.
+ */
+class SensorClient(
+    private val link: SensorLink,
+    random: Random = Random.Default,
+) {
+    private val mutex = Mutex()
+    private var stream: CtrStream? = null
+
+    // The sensor stores the last state-changing seq in NVS, so never start from a fixed value.
+    private var seq = random.nextInt(1, 0x10000)
+
+    suspend fun protocolVersion(): String =
+        mutex.withLock { link.exchange(SensorProtocol.EP_PROTO_VER, PROTO_VER_REQUEST).decodeToString() }
+
+    /** Runs the Security 1 handshake with the PoP from the sensor label. Closes the link on failure. */
+    suspend fun startSession(pop: String) = mutex.withLock {
+        stream = null
+        try {
+            val handshake = Security1Handshake.create(pop)
+            val r0 = link.exchange(SensorProtocol.EP_SESSION, handshake.command0())
+            val cmd1 = handshake.command1(r0)
+            val r1 = try {
+                link.exchange(SensorProtocol.EP_SESSION, cmd1)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Firmware 0.2.0 answers a wrong PoP with a GATT error on this write (GATT_INVALID_PDU on Android).
+                throw SensorSessionException("Sensor rejected the session; check the label PoP", e)
+            }
+            stream = handshake.finish(r1)
+        } catch (e: Throwable) {
+            closeQuietly()
+            throw e
+        }
+    }
+
+    /** Stored model code, or null when the sensor has none. */
+    suspend fun readModel(): String? {
+        val response = call(SensorProtocol.EP_MODEL, byteArrayOf(0))
+        return if (response.contentEquals(byteArrayOf(0))) null else response.decodeToString()
+    }
+
+    /** Writes the model code (1–32 printable ASCII characters). Returns false when the sensor rejects it. */
+    suspend fun writeModel(code: String): Boolean {
+        require(isValidModelCode(code)) { "Model code must be 1-32 printable ASCII characters" }
+        return call(SensorProtocol.EP_MODEL, code.encodeToByteArray()).contentEquals(byteArrayOf(0))
+    }
+
+    suspend fun command(opcode: Int, payload: ByteArray = ByteArray(0)): SensorAck {
+        val frameSeq = nextSeq()
+        val ack = parseAck(call(SensorProtocol.EP_CMD, commandFrame(frameSeq, opcode, Clock.System.now().epochSeconds, payload)))
+        if (ack.seq != frameSeq) throw SensorProtocolException("ACK seq ${ack.seq} does not match $frameSeq")
+        return ack
+    }
+
+    suspend fun diagnostics(): SensorDiag {
+        val ack = command(SensorProtocol.OP_REQ_DIAG)
+        if (ack.result != 0) throw SensorException("REQ_DIAG failed: result ${ack.result}, detail ${ack.detail}")
+        return parseDiag(ack.extra)
+    }
+
+    /**
+     * Sends the Wi-Fi credentials, applies them, and polls `prov-config` until the sensor joins the network.
+     * On failure it sends the `prov-ctrl` reset (the sensor does not reset itself), so the same session can
+     * try other credentials, and throws [WifiSetupException].
+     */
+    suspend fun provisionWifi(
+        ssid: String,
+        password: String,
+        timeout: Duration = 40.seconds,
+        pollInterval: Duration = 1.seconds,
+    ) {
+        checkConfigStatus(call(SensorProtocol.EP_PROV_CONFIG, WifiMessages.setConfig(ssid, password)), 13)
+        checkConfigStatus(call(SensorProtocol.EP_PROV_CONFIG, WifiMessages.applyConfig()), 15)
+        val started = TimeSource.Monotonic.markNow()
+        var failure = WifiFailure.TIMEOUT
+        while (started.elapsedNow() < timeout) {
+            delay(pollInterval)
+            when (val status = WifiMessages.parseStatus(call(SensorProtocol.EP_PROV_CONFIG, WifiMessages.getStatus()))) {
+                WifiStatus.Connected -> return
+                is WifiStatus.Failed -> {
+                    failure = status.reason
+                    break
+                }
+                WifiStatus.Connecting, WifiStatus.Disconnected -> Unit
+            }
+        }
+        val reset = call(SensorProtocol.EP_PROV_CTRL, WifiMessages.ctrlReset())
+        if (WifiMessages.ctrlStatus(reset) != 0) throw SensorException("prov-ctrl reset status ${WifiMessages.ctrlStatus(reset)}")
+        throw WifiSetupException(failure)
+    }
+
+    suspend fun close() = mutex.withLock { closeQuietly() }
+
+    private fun checkConfigStatus(response: ByteArray, field: Int) {
+        val status = WifiMessages.responseStatus(response, field)
+        if (status != 0) throw SensorException("prov-config response $field status $status")
+    }
+
+    private suspend fun call(endpoint: String, plain: ByteArray): ByteArray = mutex.withLock {
+        val ctr = stream ?: throw IllegalStateException("No Security 1 session")
+        try {
+            ctr.apply(link.exchange(endpoint, ctr.apply(plain)))
+        } catch (e: Throwable) {
+            // A lost request or response desynchronizes the CTR stream; the session cannot continue.
+            closeQuietly()
+            throw e
+        }
+    }
+
+    private fun nextSeq(): Int {
+        val current = seq
+        seq = if (seq == 0xFFFF) 1 else seq + 1
+        return current
+    }
+
+    private suspend fun closeQuietly() {
+        stream = null
+        runCatching { link.close() }
+    }
+
+    private companion object {
+        val PROTO_VER_REQUEST = "---".encodeToByteArray()
+    }
+}
