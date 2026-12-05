@@ -153,6 +153,7 @@ internal fun SettingsWizard(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    draft = draft.reject(request)
                     SensorTask.Failed(request, e.sensorFailureMessage())
                 }
             }

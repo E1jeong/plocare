@@ -110,6 +110,18 @@ class SettingsWizardFormTest {
     }
 
     @Test
+    fun failedWifiSetupForgetsTheEarlierNetwork() {
+        val done = SettingsDraft(sensorCode = "SENPLO_E0EFF4", sensorPop = "abcd1234", model = sampleModelChoice, wifiSsid = "Home", wifiPassword = "right")
+        val wrong = SensorRequest.Wifi("Home", "wrong")
+        val failed = done.reject(wrong)
+        assertEquals("", failed.wifiSsid)
+        assertFalse(failed.isComplete())
+        // The correct QR must be sent again instead of being ignored as already accepted.
+        assertFalse(failed.hasAccepted(SensorRequest.Wifi("Home", "right")))
+        assertEquals(done, done.reject(manualModelRequest()))
+    }
+
+    @Test
     fun unusableScanTextIsIgnored() {
         assertNull(parseScan(ScanTarget.SENSOR, "   "))
         assertNull(parseScan(ScanTarget.SENSOR, "A12"))
