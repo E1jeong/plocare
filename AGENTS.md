@@ -8,7 +8,7 @@ This is a code-navigation and safety guide, not project history. Product context
 
 | Module | Responsibility | Orient first | Local guide |
 | --- | --- | --- | --- |
-| `shared/` | Shared Compose UI, domain logic, filter calculation, IoT/Bluetooth integration, and platform abstractions | `shared/src/commonMain/kotlin/` | None |
+| `shared/` | Shared Compose UI, domain logic, filter calculation, IoT/Bluetooth integration, and platform abstractions | `shared/src/commonMain/kotlin/`; sensor BLE client in `com/senplo/plocare/sensor/` | None |
 | `androidApp/` | Android application shell | `androidApp/src/main/` | None |
 | `desktopApp/` | Desktop application shell | `desktopApp/src/main/` | `desktopApp/AGENTS.md` |
 | `iosApp/` | iOS SwiftUI host application | `iosApp/iosApp/` | None |
@@ -17,7 +17,8 @@ This is a code-navigation and safety guide, not project history. Product context
 ## Change Gates
 
 - Keep business logic, filter calculation algorithms, and shared UI in `shared/`; platform applications remain thin hosts.
-- Maintain platform-specific features (BLE, Kakao Map, camera code scanning, Wi-Fi provisioning) behind `expect`/`actual` abstractions or dedicated interfaces; platforms without a native implementation render the caller's fallback instead of failing.
+- Maintain platform-specific features (BLE transport, Kakao Map, camera code scanning) behind `expect`/`actual` abstractions or dedicated interfaces; platforms without a native implementation render the caller's fallback instead of failing.
+- Sensor BLE: Kable stays in the `bleMain` source set (Android + iOS); Security 1, protobuf, and the `senplo-*` frames stay in common `sensor/` code and must match the wiki `technical/ble-sensor-contract`. Keep `neverForLocation` on `BLUETOOTH_SCAN` in the Android manifest (Android 12+ otherwise returns no scan results). Never log or commit the label PoP or Wi-Fi passwords.
 - Keep the Kakao native app key and other credentials out of tracked files; the Android build reads `kakao.nativeAppKey` from the untracked root `local.properties`.
 - Preserve separation between customer visibility flows and manager/technician service flows.
 - Keep consumer and partner palettes in `shared/src/commonMain/kotlin/com/senplo/plocare/ui/theme/` and switch them through `AppAudience`; screens read `PloCareColor` tokens.
@@ -31,6 +32,7 @@ Run the narrowest relevant command:
 .\gradlew.bat :webApp:wasmJsBrowserDistribution
 .\gradlew.bat assembleDebug
 .\gradlew.bat check
+.\gradlew.bat :shared:connectedAndroidDeviceTest   # sensor BLE on a phone with a powered board; runner arguments in SensorBleDeviceTest
 ```
 
 For desktop app execution and packaging rules, see [`desktopApp/AGENTS.md`](desktopApp/AGENTS.md).
