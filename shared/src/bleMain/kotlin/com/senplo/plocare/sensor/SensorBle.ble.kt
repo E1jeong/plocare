@@ -6,11 +6,14 @@ import com.juul.kable.Peripheral
 import com.juul.kable.Scanner
 import com.juul.kable.UnmetRequirementException
 import com.juul.kable.WriteType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.uuid.Uuid
 
 actual val sensorBleSupported: Boolean = true
@@ -24,14 +27,20 @@ actual suspend fun connectSensor(name: String, timeout: Duration): SensorLink {
         throw BluetoothUnavailableException(e)
     } ?: throw SensorNotFoundException(name)
 
-    val peripheral = Peripheral(advertisement)
-    try {
-        peripheral.connect()
-        return KableSensorLink(peripheral, mapEndpoints(peripheral))
-    } catch (e: Throwable) {
-        withContext(NonCancellable) { runCatching { peripheral.disconnect() } }
-        peripheral.close()
-        throw e
+    // Android often fails a connect with the generic GATT status 133; the contract says to retry a few times.
+    var attempt = 1
+    while (true) {
+        val peripheral = Peripheral(advertisement)
+        try {
+            peripheral.connect()
+            return KableSensorLink(peripheral, mapEndpoints(peripheral))
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { runCatching { peripheral.disconnect() } }
+            peripheral.close()
+            if (e is CancellationException || attempt >= CONNECT_ATTEMPTS) throw e
+        }
+        attempt++
+        delay(CONNECT_RETRY_DELAY)
     }
 }
 
@@ -62,5 +71,7 @@ private class KableSensorLink(
     }
 }
 
+private const val CONNECT_ATTEMPTS = 3
+private val CONNECT_RETRY_DELAY = 500.milliseconds
 private val SERVICE_UUID = Uuid.parse(SensorProtocol.SERVICE_UUID)
 private val USER_DESCRIPTION_UUID = Uuid.parse("00002901-0000-1000-8000-00805f9b34fb")
