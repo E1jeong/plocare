@@ -34,7 +34,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 @Composable
 actual fun CodeScannerView(
     frame: ScanFrame,
-    onCodeScanned: (String) -> Unit,
+    onCodesScanned: (List<String>) -> Unit,
     modifier: Modifier,
     permissionPrompt: @Composable (requestPermission: () -> Unit) -> Unit,
     fallback: @Composable () -> Unit,
@@ -61,17 +61,27 @@ actual fun CodeScannerView(
         return
     }
 
-    val currentOnCodeScanned by rememberUpdatedState(onCodeScanned)
+    val currentOnCodesScanned by rememberUpdatedState(onCodesScanned)
     val controller = remember { LifecycleCameraController(context) }
+    val previewView = remember { PreviewView(context).apply { this.controller = controller } }
 
     DisposableEffect(controller, lifecycleOwner, frame) {
         val scanner = BarcodeScanning.getClient(frame.scannerOptions())
         val executor = ContextCompat.getMainExecutor(context)
         controller.setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
+        // View-referenced boxes share the preview's coordinates, so the guide frame sits at the preview centre.
         controller.setImageAnalysisAnalyzer(
             executor,
-            MlKitAnalyzer(listOf(scanner), ImageAnalysis.COORDINATE_SYSTEM_ORIGINAL, executor) { result ->
-                result.getValue(scanner)?.firstNotNullOfOrNull { it.rawValue }?.let(currentOnCodeScanned)
+            MlKitAnalyzer(listOf(scanner), ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED, executor) { result ->
+                val codes = result.getValue(scanner).orEmpty().mapNotNull { barcode ->
+                    val text = barcode.rawValue ?: return@mapNotNull null
+                    // An unknown box sorts last.
+                    val box = barcode.boundingBox
+                    ScannedCode(text, box?.exactCenterX() ?: Float.POSITIVE_INFINITY, box?.exactCenterY() ?: Float.POSITIVE_INFINITY)
+                }
+                if (codes.isNotEmpty()) {
+                    currentOnCodesScanned(codes.nearestFirst(previewView.width / 2f, previewView.height / 2f))
+                }
             },
         )
         controller.bindToLifecycle(lifecycleOwner)
@@ -83,10 +93,7 @@ actual fun CodeScannerView(
     }
 
     Box(modifier) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { viewContext -> PreviewView(viewContext).apply { this.controller = controller } },
-        )
+        AndroidView(modifier = Modifier.fillMaxSize(), factory = { previewView })
         ScanFrameOverlay(frame, Modifier.align(Alignment.Center))
     }
 }

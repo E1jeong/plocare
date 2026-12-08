@@ -131,6 +131,20 @@ class SettingsWizardFormTest {
     }
 
     @Test
+    fun severalCodesInViewSendOnlyTheNearestMatchingOne() {
+        val wifiQr = "WIFI:T:WPA;S:Home;P:secret123;;"
+        val otherLabel = LABEL.replace("SENPLO_E0EFF4", "SENPLO_A1B2C3")
+        // A nearer code of the wrong kind is skipped instead of hiding the sensor label.
+        val connect = assertIs<SensorRequest.Connect>(parseFirstScan(ScanTarget.SENSOR, listOf(wifiQr, LABEL)))
+        assertEquals("SENPLO_E0EFF4", connect.label.name)
+        // Two sensor labels: the nearest one wins.
+        assertEquals("SENPLO_A1B2C3", assertIs<SensorRequest.Connect>(parseFirstScan(ScanTarget.SENSOR, listOf(otherLabel, LABEL))).label.name)
+        assertIs<SensorRequest.Wifi>(parseFirstScan(ScanTarget.WIFI, listOf(LABEL, wifiQr)))
+        assertNull(parseFirstScan(ScanTarget.WIFI, listOf(LABEL)))
+        assertNull(parseFirstScan(ScanTarget.SENSOR, emptyList()))
+    }
+
+    @Test
     fun failuresHaveKoreanMessages() {
         assertTrue("비밀번호" in WifiSetupException(WifiFailure.AUTH).sensorFailureMessage())
         assertTrue("찾지 못했어요" in SensorNotFoundException("SENPLO_E0EFF4").sensorFailureMessage())

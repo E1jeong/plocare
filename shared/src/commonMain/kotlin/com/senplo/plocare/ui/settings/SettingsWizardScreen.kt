@@ -160,8 +160,8 @@ internal fun SettingsWizard(
         }
     }
 
-    fun onScan(target: ScanTarget, raw: String) {
-        val request = parseScan(target, raw) ?: return
+    fun onScan(target: ScanTarget, codes: List<String>) {
+        val request = parseFirstScan(target, codes) ?: return
         if (draft.hasAccepted(request)) return
         // The camera reports the same code repeatedly; after a failure only `다시 시도` resends it.
         if ((task as? SensorTask.Failed)?.request == request) return
@@ -227,7 +227,7 @@ internal fun SettingsWizard(
                         guide = "센서에 붙은 QR 또는 바코드를 비춰 주세요",
                         target = ScanTarget.SENSOR,
                         showToast = true,
-                        onCode = { code -> onScan(ScanTarget.SENSOR, code) },
+                        onCodes = { codes -> onScan(ScanTarget.SENSOR, codes) },
                     ) {
                         when {
                             stepTask is SensorTask.Working ->
@@ -242,7 +242,7 @@ internal fun SettingsWizard(
                         guide = "정수기 모델 라벨의 QR 또는 바코드를 비춰주세요",
                         target = ScanTarget.MODEL,
                         showToast = false,
-                        onCode = { code -> onScan(ScanTarget.MODEL, code) },
+                        onCodes = { codes -> onScan(ScanTarget.MODEL, codes) },
                     ) {
                         when {
                             stepTask is SensorTask.Working -> SensorWorkingBox(stepTask.request.workingMessage())
@@ -256,7 +256,7 @@ internal fun SettingsWizard(
                         guide = "공유기 QR을 비추면 센서가 집 Wi-Fi에 연결해요",
                         target = ScanTarget.WIFI,
                         showToast = true,
-                        onCode = { code -> onScan(ScanTarget.WIFI, code) },
+                        onCodes = { codes -> onScan(ScanTarget.WIFI, codes) },
                     ) {
                         when {
                             stepTask is SensorTask.Working -> SensorWorkingBox(stepTask.request.workingMessage())
@@ -387,7 +387,7 @@ private fun ColumnScope.ScanStepContent(
     guide: String,
     target: ScanTarget,
     showToast: Boolean,
-    onCode: (String) -> Unit,
+    onCodes: (List<String>) -> Unit,
     status: @Composable ColumnScope.() -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -395,13 +395,13 @@ private fun ColumnScope.ScanStepContent(
             CardTitle(title)
             Text(text = guide, style = PloCareTheme.typography.labelMid, color = PloCareColor.TextMain)
         }
-        ScannerFrame(target = target, showToast = showToast, onCode = onCode)
+        ScannerFrame(target = target, showToast = showToast, onCodes = onCodes)
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = status)
 }
 
 @Composable
-private fun ScannerFrame(target: ScanTarget, showToast: Boolean, onCode: (String) -> Unit) {
+private fun ScannerFrame(target: ScanTarget, showToast: Boolean, onCodes: (List<String>) -> Unit) {
     val colors = PloCareColor
     Box(
         modifier = Modifier
@@ -412,7 +412,7 @@ private fun ScannerFrame(target: ScanTarget, showToast: Boolean, onCode: (String
     ) {
         CodeScannerView(
             frame = target.frame,
-            onCodeScanned = onCode,
+            onCodesScanned = onCodes,
             modifier = Modifier.fillMaxSize(),
             permissionPrompt = { requestPermission ->
                 ScannerNotice(

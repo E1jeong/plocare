@@ -19,17 +19,25 @@ import com.senplo.plocare.ui.theme.PloCareColor
 enum class ScanFrame { BARCODE, QR }
 
 /**
- * Camera preview that reports decoded text for [frame] codes, possibly repeatedly for the same code.
+ * Camera preview that reports the decoded texts of the [frame] codes in one camera frame, nearest the preview
+ * centre first, possibly repeatedly for the same codes.
  * Shows [permissionPrompt] until camera access is granted and [fallback] where no camera scanner exists.
  */
 @Composable
 expect fun CodeScannerView(
     frame: ScanFrame,
-    onCodeScanned: (String) -> Unit,
+    onCodesScanned: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
     permissionPrompt: @Composable (requestPermission: () -> Unit) -> Unit,
     fallback: @Composable () -> Unit,
 )
+
+/** Decoded [text] whose bounding box centres on ([x], [y]) in preview coordinates. */
+internal data class ScannedCode(val text: String, val x: Float, val y: Float)
+
+/** Texts ordered nearest the ([centerX], [centerY]) preview centre first, so the code the user aims at leads. */
+internal fun List<ScannedCode>.nearestFirst(centerX: Float, centerY: Float): List<String> =
+    sortedBy { (it.x - centerX) * (it.x - centerX) + (it.y - centerY) * (it.y - centerY) }.map { it.text }
 
 /** Drawn over a live preview only, so the scanning label never shows during permission or fallback states. */
 @Composable

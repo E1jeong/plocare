@@ -7,7 +7,7 @@ import androidx.compose.ui.Modifier
 @Composable
 actual fun CodeScannerView(
     frame: ScanFrame,
-    onCodeScanned: (String) -> Unit,
+    onCodesScanned: (List<String>) -> Unit,
     modifier: Modifier,
     permissionPrompt: @Composable (requestPermission: () -> Unit) -> Unit,
     fallback: @Composable () -> Unit,

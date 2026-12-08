@@ -114,6 +114,10 @@ internal fun parseScan(target: ScanTarget, raw: String): SensorRequest? {
     }
 }
 
+/** The first of [codes] (nearest the preview centre first) usable for [target]; other codes in view are skipped. */
+internal fun parseFirstScan(target: ScanTarget, codes: List<String>): SensorRequest? =
+    codes.firstNotNullOfOrNull { parseScan(target, it) }
+
 /** Manual model selection stores the model name on the sensor (user decision 2026-12-05). */
 internal fun manualModelRequest(choice: PurifierModelChoice = sampleModelChoice): SensorRequest.Model =
     SensorRequest.Model(choice.modelName, choice, scanned = false)
