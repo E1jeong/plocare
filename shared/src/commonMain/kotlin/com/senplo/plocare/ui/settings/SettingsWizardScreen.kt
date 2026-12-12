@@ -65,6 +65,7 @@ import com.senplo.plocare.ui.components.PloCareWizardHeader
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
@@ -119,6 +120,7 @@ internal fun SettingsWizard(
     val bluetooth = rememberBluetoothPermission()
     val scope = rememberCoroutineScope()
     var task by remember { mutableStateOf<SensorTask?>(null) }
+    var job by remember { mutableStateOf<Job?>(null) }
 
     fun send(request: SensorRequest) {
         if (task is SensorTask.Working) return
@@ -137,10 +139,12 @@ internal fun SettingsWizard(
                 return@request
             }
             task = SensorTask.Working(request)
-            scope.launch {
+            job = scope.launch {
                 task = try {
                     val accepted = when (request) {
-                        is SensorRequest.Connect -> setup.connect(label).let { true }
+                        is SensorRequest.Connect -> setup.connect(label) {
+                            if (task == SensorTask.Working(request)) task = SensorTask.Working(request, found = true)
+                        }.let { true }
                         is SensorRequest.Model -> setup.writeModel(label, request.code)
                         is SensorRequest.Wifi -> setup.provisionWifi(label, request.ssid, request.password).let { true }
                     }
@@ -162,6 +166,16 @@ internal fun SettingsWizard(
 
     fun onScan(target: ScanTarget, codes: List<String>) {
         val request = parseFirstScan(target, codes) ?: return
+        // Another sensor label replaces a running sensor search (WIZ-01); other requests run to the end.
+        val running = task as? SensorTask.Working
+        if (running != null) {
+            if (running.request is SensorRequest.Connect && request is SensorRequest.Connect && running.request != request) {
+                job?.cancel()
+                task = null
+                send(request)
+            }
+            return
+        }
         if (draft.hasAccepted(request)) return
         // The camera reports the same code repeatedly; after a failure only `다시 시도` resends it.
         if ((task as? SensorTask.Failed)?.request == request) return
@@ -230,8 +244,10 @@ internal fun SettingsWizard(
                         onCodes = { codes -> onScan(ScanTarget.SENSOR, codes) },
                     ) {
                         when {
-                            stepTask is SensorTask.Working ->
-                                SensorFoundBox((stepTask.request as SensorRequest.Connect).label.name, badge = "연결중")
+                            stepTask is SensorTask.Working -> {
+                                val name = (stepTask.request as SensorRequest.Connect).label.name
+                                if (stepTask.found) SensorFoundBox(name, badge = "연결중") else SensorWorkingBox("센서 ${name}를 찾고 있어요")
+                            }
                             stepTask is SensorTask.Failed -> SensorFailedBox(stepTask.message) { retry(stepTask) }
                             else -> draft.sensorCode?.let { SensorFoundBox(it, badge = "연결됨") }
                         }
@@ -314,7 +330,8 @@ internal fun SettingsWizard(
 private sealed interface SensorTask {
     val request: SensorRequest
 
-    data class Working(override val request: SensorRequest) : SensorTask
+    /** [found] turns true once the sensor of a [SensorRequest.Connect] advertises. */
+    data class Working(override val request: SensorRequest, val found: Boolean = false) : SensorTask
 
     data class Failed(override val request: SensorRequest, val message: String) : SensorTask
 }

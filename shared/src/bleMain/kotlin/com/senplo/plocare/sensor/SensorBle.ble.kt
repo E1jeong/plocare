@@ -18,7 +18,7 @@ import kotlin.uuid.Uuid
 
 actual val sensorBleSupported: Boolean = true
 
-actual suspend fun connectSensor(name: String, timeout: Duration): SensorLink {
+actual suspend fun connectSensor(name: String, timeout: Duration, onFound: () -> Unit): SensorLink {
     val advertisement = try {
         withTimeoutOrNull(timeout) {
             Scanner { filters { match { this.name = Filter.Name.Exact(name) } } }.advertisements.first()
@@ -26,6 +26,7 @@ actual suspend fun connectSensor(name: String, timeout: Duration): SensorLink {
     } catch (e: UnmetRequirementException) {
         throw BluetoothUnavailableException(e)
     } ?: throw SensorNotFoundException(name)
+    onFound()
 
     // Android often fails a connect with the generic GATT status 133; the contract says to retry a few times.
     var attempt = 1

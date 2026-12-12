@@ -18,16 +18,21 @@ class UnsupportedSensorException : SensorException("Sensor firmware is not suppo
  * its BLE service when the app disconnects (or after 30 s).
  */
 class SensorSetupSession(
-    private val connect: suspend (name: String) -> SensorLink = { connectSensor(it) },
+    private val connect: suspend (name: String, onFound: () -> Unit) -> SensorLink = { name, onFound ->
+        connectSensor(name, onFound = onFound)
+    },
 ) {
     private val mutex = Mutex()
     private var label: SensorLabel? = null
     private var client: SensorClient? = null
 
-    /** Connects, checks `proto-ver`, and runs the Security 1 handshake with the label PoP. */
-    suspend fun connect(label: SensorLabel): Unit = mutex.withLock {
+    /**
+     * Connects, checks `proto-ver`, and runs the Security 1 handshake with the label PoP. [onFound] runs once
+     * the sensor advertises. Cancelling the call stops the search and releases the session for the next label.
+     */
+    suspend fun connect(label: SensorLabel, onFound: () -> Unit = {}): Unit = mutex.withLock {
         closeClient()
-        open(label)
+        open(label, onFound)
     }
 
     /** Returns false when the sensor rejects the code. */
@@ -62,8 +67,8 @@ class SensorSetupSession(
         }
     }
 
-    private suspend fun open(label: SensorLabel): SensorClient {
-        val opened = SensorClient(connect(label.name))
+    private suspend fun open(label: SensorLabel, onFound: () -> Unit = {}): SensorClient {
+        val opened = SensorClient(connect(label.name, onFound))
         try {
             if (!isSupportedSensor(opened.protocolVersion())) throw UnsupportedSensorException()
             opened.startSession(label.pop)

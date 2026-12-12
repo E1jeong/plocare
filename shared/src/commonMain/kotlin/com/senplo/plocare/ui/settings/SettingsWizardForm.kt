@@ -157,10 +157,24 @@ internal fun SettingsDraft.accept(request: SensorRequest): SettingsDraft = when 
 /**
  * Records a request the sensor did not accept. A failed Wi-Fi setup leaves the sensor without the earlier
  * network (it took the new credentials and was reset), so the earlier values no longer count as accepted.
+ * A failed connect to another sensor leaves none connected (the search closed the earlier link), so the
+ * earlier sensor and its values no longer count either.
  */
 internal fun SettingsDraft.reject(request: SensorRequest): SettingsDraft = when (request) {
     is SensorRequest.Wifi -> copy(wifiSsid = "", wifiPassword = "")
-    is SensorRequest.Connect, is SensorRequest.Model -> this
+    is SensorRequest.Connect -> if (sensorCode == null || sensorCode == request.label.name) {
+        this
+    } else {
+        copy(
+            sensorCode = null,
+            sensorPop = null,
+            scannedModelCode = null,
+            model = null,
+            wifiSsid = "",
+            wifiPassword = "",
+        )
+    }
+    is SensorRequest.Model -> this
 }
 
 internal fun SensorRequest.workingMessage(): String = when (this) {

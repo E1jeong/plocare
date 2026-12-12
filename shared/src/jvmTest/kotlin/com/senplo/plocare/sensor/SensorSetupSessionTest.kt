@@ -1,5 +1,8 @@
 package com.senplo.plocare.sensor
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,8 +15,9 @@ class SensorSetupSessionTest {
     private class Links(private val make: () -> FakeSensor) {
         val opened = mutableListOf<FakeSensor>()
 
-        suspend fun connect(name: String): SensorLink {
+        suspend fun connect(name: String, onFound: () -> Unit = {}): SensorLink {
             check(name == "SENPLO_E0EFF4")
+            onFound()
             return make().also { opened += it }
         }
     }
@@ -77,6 +81,29 @@ class SensorSetupSessionTest {
         val oldFirmware = Links { FakeSensor("abcd1234", protoVer = """{"prov":{"ver":"v1.1","sec_ver":1}}""") }
         assertFailsWith<UnsupportedSensorException> { SensorSetupSession(oldFirmware::connect).connect(label) }
         assertTrue(oldFirmware.opened.single().closed)
+    }
+
+    @Test
+    fun cancellingASearchLetsAnotherLabelConnect(): Unit = runBlocking {
+        val links = Links { FakeSensor("abcd1234") }
+        val searching = CompletableDeferred<Unit>()
+        val setup = SensorSetupSession { name, onFound ->
+            if (name == "SENPLO_ABSENT") {
+                searching.complete(Unit)
+                awaitCancellation()
+            }
+            links.connect(name, onFound)
+        }
+        val absent = launch { setup.connect(SensorLabel("SENPLO_ABSENT", "11112222")) }
+        searching.await()
+        absent.cancel()
+
+        var found = false
+        setup.connect(label) { found = true }
+        assertTrue(found)
+        assertTrue(setup.writeModel(label, "A-IN900"))
+        assertEquals(1, links.opened.size)
+        setup.close()
     }
 
     private companion object {

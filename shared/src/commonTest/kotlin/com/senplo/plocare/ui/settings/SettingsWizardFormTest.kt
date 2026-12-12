@@ -110,6 +110,25 @@ class SettingsWizardFormTest {
     }
 
     @Test
+    fun failedConnectToAnotherSensorDropsTheEarlierSensor() {
+        val done = SettingsDraft(
+            step = SettingsStep.SENSOR,
+            sensorCode = "SENPLO_E0EFF4",
+            sensorPop = "abcd1234",
+            model = sampleModelChoice,
+            wifiSsid = "Home",
+            wifiPassword = "pw",
+        )
+        val other = done.reject(SensorRequest.Connect(SensorLabel("SENPLO_000001", "11112222")))
+        assertNull(other.sensorCode)
+        assertNull(other.model)
+        assertEquals("", other.wifiSsid)
+        assertFalse(other.canAdvance())
+        // A failed reconnect to the same sensor keeps its values.
+        assertEquals(done, done.reject(SensorRequest.Connect(SensorLabel("SENPLO_E0EFF4", "abcd1234"))))
+    }
+
+    @Test
     fun failedWifiSetupForgetsTheEarlierNetwork() {
         val done = SettingsDraft(sensorCode = "SENPLO_E0EFF4", sensorPop = "abcd1234", model = sampleModelChoice, wifiSsid = "Home", wifiPassword = "right")
         val wrong = SensorRequest.Wifi("Home", "wrong")
