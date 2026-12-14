@@ -33,6 +33,7 @@ internal fun PartnerMainScreen(
     onOpenCustomer: (String) -> Unit = {},
     onMoveVisit: (customerId: String, offset: Int) -> Unit = { _, _ -> },
     onConfirmRequest: (requestId: String, optionIndex: Int) -> Boolean = { _, _ -> false },
+    onOpenInquiry: () -> Unit = {},
 ) {
     // Figma GNB/partner (126:1033)
     val tabItems = PartnerTab.entries.map { tab ->
@@ -76,7 +77,7 @@ internal fun PartnerMainScreen(
                     onSetStock = onSetStock,
                     onAddStock = onAddStock,
                 )
-                PartnerTab.MY -> PartnerMyPageTab(today = today)
+                PartnerTab.MY -> PartnerMyPageTab(today = today, onOpenInquiry = onOpenInquiry)
             }
         }
     }

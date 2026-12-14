@@ -58,7 +58,7 @@ import plocare.shared.generated.resources.ic_person_edit
 // Profile, monthly figures, and the settings rows show the Figma sample until partner accounts,
 // assignment rules, and their destinations exist; the toggles are local state only.
 @Composable
-internal fun PartnerMyPageTab(today: LocalDate) {
+internal fun PartnerMyPageTab(today: LocalDate, onOpenInquiry: () -> Unit = {}) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -102,7 +102,7 @@ internal fun PartnerMyPageTab(today: LocalDate) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 PartnerSectionHeading("이용 • 설정")
-                SettingsCard()
+                SettingsCard(onOpenInquiry = onOpenInquiry)
             }
         }
     }
@@ -308,9 +308,10 @@ private fun MonthMetric(label: String, value: String, modifier: Modifier = Modif
     }
 }
 
-// Settings list (148:3544). No row has a destination yet; the alert toggle is local state only.
+// Settings list (148:3544). `1:1 문의 • 약관` opens the shared consumer inquiry screen (user decision
+// 2026-12-14); the other rows have no destination yet, and the alert toggle is local state only.
 @Composable
-private fun SettingsCard() {
+private fun SettingsCard(onOpenInquiry: () -> Unit) {
     var alerts by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = Modifier
@@ -336,7 +337,7 @@ private fun SettingsCard() {
         ListDivider()
         NavigationRow(title = "센터 문의 • 공지", subtitle = "소속 센터에 연락 • 운영 공지")
         ListDivider()
-        NavigationRow(title = "1:1 문의 • 약관", subtitle = "전화 대신 문의 → 답변 또는 담당자 전화(안심번호)")
+        NavigationRow(title = "1:1 문의 • 약관", subtitle = "전화 대신 문의 → 답변 또는 담당자 전화(안심번호)", onClick = onOpenInquiry)
         ListDivider()
         NavigationRow(title = "로그아웃", subtitle = null)
     }
@@ -365,12 +366,12 @@ private fun RowTexts(title: String, subtitle: String?, modifier: Modifier = Modi
 
 /** List row (148:3545): title, optional subtitle, and a trailing 24dp chevron. */
 @Composable
-private fun NavigationRow(title: String, subtitle: String?) {
+private fun NavigationRow(title: String, subtitle: String?, onClick: () -> Unit = {}) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable(role = Role.Button, onClick = {}),
+            .clickable(role = Role.Button, onClick = onClick),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

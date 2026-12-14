@@ -117,7 +117,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController) {
         )
     }
 
-    // Figma 11 연락처·주소 (114:1721). Saving is not persisted yet; it returns to MyPage.
+    // Figma 11 연락처·주소 (114:1721), from MyPage and the visit request. Saving is not persisted yet; it returns to the caller.
     composable<Route.ContactAddress> {
         ContactAddressScreen(
             onBack = { navController.popBackStack() },
@@ -139,6 +139,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController) {
                 parent.savedStateHandle[CONSUMER_TAB_KEY] = ConsumerTabItem.DASHBOARD.name
             },
             onSubmitted = { navController.popBackStack() },
+            onChangeAddress = { navController.navigate(Route.ContactAddress) { launchSingleTop = true } },
         )
     }
 
@@ -152,6 +153,13 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController) {
             preselectedFilterIds = decodeVisitFilterIds(route.filterIds),
             onBack = { navController.popBackStack() },
             onConfirmed = { navController.popBackStack() },
+            // The model is set in the settings wizard (scan or manual selection).
+            onChangeModel = {
+                val device = session.selectedDevice()
+                navController.navigate(Route.DeviceSettings.consumer(device.id, device.nickname)) {
+                    launchSingleTop = true
+                }
+            },
         )
     }
 }

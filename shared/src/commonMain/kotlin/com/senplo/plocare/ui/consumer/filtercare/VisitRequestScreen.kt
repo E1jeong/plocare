@@ -73,7 +73,7 @@ internal fun VisitRequestScreen(
     onBack: () -> Unit,
     onRequested: (VisitRequestDraft) -> Unit,
     onSubmitted: () -> Unit,
-    onOpenMyPage: () -> Unit = {},
+    onChangeAddress: () -> Unit = {},
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
@@ -129,7 +129,7 @@ internal fun VisitRequestScreen(
                 .padding(top = 12.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            AddressCard(onOpenMyPage = onOpenMyPage)
+            AddressCard(onChangeAddress = onChangeAddress)
             FilterChipsField(
                 snapshot = snapshot,
                 selectedIds = selectedFilterIds,
@@ -187,7 +187,7 @@ internal fun VisitRequestScreen(
 }
 
 @Composable
-private fun AddressCard(onOpenMyPage: () -> Unit) {
+private fun AddressCard(onChangeAddress: () -> Unit) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     Column(
@@ -213,7 +213,7 @@ private fun AddressCard(onOpenMyPage: () -> Unit) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button, onClick = onOpenMyPage)
+                    .clickable(role = Role.Button, onClickLabel = "연락처•주소 변경", onClick = onChangeAddress)
                     .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
