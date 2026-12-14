@@ -7,6 +7,7 @@ import com.senplo.plocare.scanner.parseWifiQr
 import com.senplo.plocare.sensor.BluetoothUnavailableException
 import com.senplo.plocare.sensor.SensorLabel
 import com.senplo.plocare.sensor.SensorNotFoundException
+import com.senplo.plocare.sensor.SensorProtocol
 import com.senplo.plocare.sensor.SensorSessionException
 import com.senplo.plocare.sensor.UnsupportedSensorException
 import com.senplo.plocare.sensor.WifiFailure
@@ -49,10 +50,26 @@ internal val sampleModelChoice = PurifierModelChoice(
     ),
 )
 
+/**
+ * Options of the in-house pressure sheet (draft `3:15`, 2026-12-12). [UNKNOWN] sets the default 2.0 kgf/cm².
+ * The value stays in the wizard only until the PRV preset path is decided (BLE command extension draft).
+ */
+internal enum class PressureOption(val kgf: Double, val label: String, val caption: String? = null) {
+    KGF_1_5(1.5, "1.5 kgf/cm²"),
+    KGF_2_0(2.0, "2.0 kgf/cm²"),
+    KGF_2_5(2.5, "2.5 kgf/cm²"),
+    KGF_3_0(3.0, "3.0 kgf/cm²"),
+    UNKNOWN(2.0, "잘 모르겠어요", caption = "기본값 2.0 kgf/cm²로 설정해요"),
+    ;
+
+    /** Step-1 select box value. */
+    val summary: String get() = if (this == UNKNOWN) "기본값 2.0 kgf/cm²" else label
+}
+
 internal data class SettingsDraft(
     val step: SettingsStep = SettingsStep.PURIFIER,
-    /** No pressure picker exists yet (Figma has no option list), so this stays null for now. */
-    val pressureKgf: Double? = null,
+    /** Chosen in the pressure sheet; null until the user picks one. */
+    val pressure: PressureOption? = null,
     /** BLE name from the sensor label, set once the sensor accepted a session. */
     val sensorCode: String? = null,
     /** Label PoP, kept in memory only so later steps can reconnect. */
@@ -117,6 +134,32 @@ internal fun parseScan(target: ScanTarget, raw: String): SensorRequest? {
 /** The first of [codes] (nearest the preview centre first) usable for [target]; other codes in view are skipped. */
 internal fun parseFirstScan(target: ScanTarget, codes: List<String>): SensorRequest? =
     codes.firstNotNullOfOrNull { parseScan(target, it) }
+
+/** The label PoP is 8 lowercase hex characters (`technical/ble-sensor-contract`); typed codes are lower-cased. */
+internal fun normalizePop(text: String): String = text.trim().lowercase()
+
+internal fun isValidPop(pop: String): Boolean = pop.length == 8 && pop.all { it in '0'..'9' || it in 'a'..'f' }
+
+/** Connect request from the nearby sensor sheet (draft `4:44`): the listed name plus the typed label code. */
+internal fun nearbyConnectRequest(name: String, typedPop: String): SensorRequest.Connect? {
+    val pop = normalizePop(typedPop)
+    if (!name.startsWith(SensorProtocol.NAME_PREFIX) || !isValidPop(pop)) return null
+    return SensorRequest.Connect(SensorLabel(name, pop))
+}
+
+/** Signal caption of a nearby sensor row (draft `4:44`). */
+internal fun signalCaption(rssi: Int): String = when {
+    rssi >= -60 -> "신호 강함 • 가까이 있어요"
+    rssi >= -75 -> "신호 보통"
+    else -> "신호 약함 • 멀리 있어요"
+}
+
+/**
+ * Wi-Fi request from the manual entry sheet (draft `4:80`). The name is sent as typed; an empty password
+ * is allowed for open networks.
+ */
+internal fun manualWifiRequest(ssid: String, password: String): SensorRequest.Wifi? =
+    if (ssid.isBlank()) null else SensorRequest.Wifi(ssid, password)
 
 /** Manual model selection stores the model name on the sensor (user decision 2026-12-05). */
 internal fun manualModelRequest(choice: PurifierModelChoice = sampleModelChoice): SensorRequest.Model =
@@ -229,7 +272,7 @@ internal fun PurifierModelChoice.recognizedHeadline(): String = "$makerName• $
 
 internal fun PurifierModelChoice.filterCountLine(): String = "필터 ${filters.size}개 구성이 자동으로 들어갑니다"
 
-/** The wizard is complete once the sensor, model, and Wi-Fi are all set; pressure has no picker yet. */
+/** The wizard is complete once the sensor, model, and Wi-Fi are all set; pressure is optional (step 1 needs no input). */
 internal fun SettingsDraft.isComplete(): Boolean =
     sensorCode != null && model != null && wifiSsid.isNotBlank()
 

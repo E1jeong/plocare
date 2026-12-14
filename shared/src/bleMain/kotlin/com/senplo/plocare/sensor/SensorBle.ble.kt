@@ -45,6 +45,23 @@ actual suspend fun connectSensor(name: String, timeout: Duration, onFound: () ->
     }
 }
 
+actual suspend fun scanSensors(duration: Duration): List<NearbySensor> {
+    val strongest = mutableMapOf<String, Int>()
+    try {
+        withTimeoutOrNull(duration) {
+            Scanner { filters { match { name = Filter.Name.Prefix(SensorProtocol.NAME_PREFIX) } } }
+                .advertisements
+                .collect { advertisement ->
+                    val name = advertisement.name ?: return@collect
+                    strongest[name] = maxOf(strongest[name] ?: Int.MIN_VALUE, advertisement.rssi)
+                }
+        }
+    } catch (e: UnmetRequirementException) {
+        throw BluetoothUnavailableException(e)
+    }
+    return strongest.map { (name, rssi) -> NearbySensor(name, rssi) }.sortedByDescending { it.rssi }
+}
+
 /** Maps each endpoint name from its User Description descriptor (`0x2901`); the UUIDs follow registration order. */
 private suspend fun mapEndpoints(peripheral: Peripheral): Map<String, DiscoveredCharacteristic> {
     val service = peripheral.services.value

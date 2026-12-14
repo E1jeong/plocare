@@ -12,3 +12,12 @@ expect val sensorBleSupported: Boolean
  * [onFound] runs once the sensor advertises, before the connect.
  */
 expect suspend fun connectSensor(name: String, timeout: Duration = 20.seconds, onFound: () -> Unit = {}): SensorLink
+
+/** A sensor seen advertising during [scanSensors]; [rssi] is the strongest reading in dBm. */
+data class NearbySensor(val name: String, val rssi: Int)
+
+/**
+ * Scans [duration] for sensors advertising the `SENPLO_` name and returns them, strongest signal first.
+ * The caller holds the Bluetooth permissions. A sensor with an open link does not advertise, so it is not listed.
+ */
+expect suspend fun scanSensors(duration: Duration = 5.seconds): List<NearbySensor>

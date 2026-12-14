@@ -185,4 +185,43 @@ class SettingsWizardFormTest {
             sampleModelChoice.filters.map { it.label },
         )
     }
+
+    @Test
+    fun pressureSheetOffersDraftOptionsAndUnknownDefaultsToTwo() {
+        assertEquals(
+            listOf("1.5 kgf/cm²", "2.0 kgf/cm²", "2.5 kgf/cm²", "3.0 kgf/cm²", "잘 모르겠어요"),
+            PressureOption.entries.map { it.label },
+        )
+        assertEquals(2.0, PressureOption.UNKNOWN.kgf)
+        assertEquals("기본값 2.0 kgf/cm²", PressureOption.UNKNOWN.summary)
+        assertEquals("2.5 kgf/cm²", PressureOption.KGF_2_5.summary)
+        // Pressure is optional: the wizard completes without it.
+        assertTrue(SettingsDraft(sensorCode = "SENPLO_E0EFF4", model = sampleModelChoice, wifiSsid = "home").isComplete())
+    }
+
+    @Test
+    fun nearbyConnectNeedsListedNameAndEightHexCode() {
+        val request = assertNotNull(nearbyConnectRequest("SENPLO_E0EFF4", " ABCD1234 "))
+        assertEquals(SensorLabel("SENPLO_E0EFF4", "abcd1234"), request.label)
+        assertNull(nearbyConnectRequest("SENPLO_E0EFF4", "abcd123"))
+        assertNull(nearbyConnectRequest("SENPLO_E0EFF4", "abcd123g"))
+        assertNull(nearbyConnectRequest("OTHER_E0EFF4", "abcd1234"))
+        // The same sensor and code as a scanned label counts as already accepted.
+        val draft = SettingsDraft().accept(assertIs<SensorRequest.Connect>(parseScan(ScanTarget.SENSOR, LABEL)))
+        assertTrue(draft.hasAccepted(request))
+    }
+
+    @Test
+    fun signalCaptionFollowsRssi() {
+        assertEquals("신호 강함 • 가까이 있어요", signalCaption(-55))
+        assertEquals("신호 보통", signalCaption(-70))
+        assertEquals("신호 약함 • 멀리 있어요", signalCaption(-85))
+    }
+
+    @Test
+    fun manualWifiNeedsNameAndAllowsOpenNetwork() {
+        assertEquals(SensorRequest.Wifi("iptime_2G", "pw123456"), manualWifiRequest("iptime_2G", "pw123456"))
+        assertEquals(SensorRequest.Wifi("guest", ""), manualWifiRequest("guest", ""))
+        assertNull(manualWifiRequest("  ", "pw123456"))
+    }
 }

@@ -54,8 +54,10 @@ import com.senplo.plocare.domain.filter.DashboardFixtures
 import com.senplo.plocare.domain.filter.MakerGroup
 import com.senplo.plocare.navigation.Route
 import com.senplo.plocare.scanner.CodeScannerView
+import com.senplo.plocare.sensor.NearbySensor
 import com.senplo.plocare.sensor.SensorSetupSession
 import com.senplo.plocare.sensor.rememberBluetoothPermission
+import com.senplo.plocare.sensor.scanSensors
 import com.senplo.plocare.sensor.sensorBleSupported
 import com.senplo.plocare.ui.components.PloCareBottomSheet
 import com.senplo.plocare.ui.components.PloCareButton
@@ -76,8 +78,8 @@ import plocare.shared.generated.resources.ic_chevron_forward
 /**
  * Figma 4-step purifier settings (79:2246, 79:3086, 79:3305 / 94:4155, 94:4460). Steps 2–4 send the
  * scanned value to the sensor over BLE and move on only after the sensor accepts it (user decision
- * 2026-12-05). Destinations Figma does not draw (pressure options, nearby sensor list, manual Wi-Fi
- * entry) do nothing yet.
+ * 2026-12-05). Pressure options, the nearby sensor list, and manual Wi-Fi entry open in-house sheets
+ * (drafts 3:15, 4:44, 4:80; no Figma frames).
  */
 @Composable
 fun SettingsWizardScreen(
@@ -115,6 +117,11 @@ internal fun SettingsWizard(
     var draft by remember { mutableStateOf(initialDraft) }
     var manualModelOpen by rememberSaveable { mutableStateOf(initialManualModelOpen) }
     var scanGuideOpen by rememberSaveable { mutableStateOf(initialScanGuideOpen) }
+    var pressureSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var nearbySheetOpen by rememberSaveable { mutableStateOf(false) }
+    var wifiSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var nearbyScan by remember { mutableStateOf<NearbyScan>(NearbyScan.Scanning) }
+    var nearbyJob by remember { mutableStateOf<Job?>(null) }
     val setup = remember { SensorSetupSession() }
     DisposableEffect(setup) { onDispose { setup.release() } }
     val bluetooth = rememberBluetoothPermission()
@@ -164,9 +171,8 @@ internal fun SettingsWizard(
         }
     }
 
-    fun onScan(target: ScanTarget, codes: List<String>) {
-        val request = parseFirstScan(target, codes) ?: return
-        // Another sensor label replaces a running sensor search (WIZ-01); other requests run to the end.
+    fun submit(request: SensorRequest) {
+        // Another sensor replaces a running sensor search (WIZ-01); other requests run to the end.
         val running = task as? SensorTask.Working
         if (running != null) {
             if (running.request is SensorRequest.Connect && request is SensorRequest.Connect && running.request != request) {
@@ -177,9 +183,44 @@ internal fun SettingsWizard(
             return
         }
         if (draft.hasAccepted(request)) return
-        // The camera reports the same code repeatedly; after a failure only `다시 시도` resends it.
-        if ((task as? SensorTask.Failed)?.request == request) return
         send(request)
+    }
+
+    fun onScan(target: ScanTarget, codes: List<String>) {
+        val request = parseFirstScan(target, codes) ?: return
+        // The camera reports the same code repeatedly; after a failure only `다시 시도` resends it.
+        if (task !is SensorTask.Working && (task as? SensorTask.Failed)?.request == request) return
+        submit(request)
+    }
+
+    fun scanNearby() {
+        nearbyJob?.cancel()
+        if (!sensorBleSupported) {
+            nearbyScan = NearbyScan.Failed(BLE_UNSUPPORTED_MESSAGE)
+            return
+        }
+        nearbyScan = NearbyScan.Scanning
+        bluetooth.request { granted ->
+            if (!granted) {
+                nearbyScan = NearbyScan.Failed(BLE_PERMISSION_MESSAGE)
+                return@request
+            }
+            nearbyJob = scope.launch {
+                nearbyScan = try {
+                    NearbyScan.Found(scanSensors())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    NearbyScan.Failed(e.sensorFailureMessage())
+                }
+            }
+        }
+    }
+
+    fun closeNearby() {
+        nearbyJob?.cancel()
+        nearbyJob = null
+        nearbySheetOpen = false
     }
 
     fun retry(failed: SensorTask.Failed) {
@@ -235,7 +276,7 @@ internal fun SettingsWizard(
             WizardCard {
                 when {
                     manualModelOpen -> ManualModelContent()
-                    draft.step == SettingsStep.PURIFIER -> PurifierStepContent(draft)
+                    draft.step == SettingsStep.PURIFIER -> PurifierStepContent(draft) { pressureSheetOpen = true }
                     draft.step == SettingsStep.SENSOR -> ScanStepContent(
                         title = "센서 연결",
                         guide = "센서에 붙은 QR 또는 바코드를 비춰 주세요",
@@ -251,7 +292,10 @@ internal fun SettingsWizard(
                             stepTask is SensorTask.Failed -> SensorFailedBox(stepTask.message) { retry(stepTask) }
                             else -> draft.sensorCode?.let { SensorFoundBox(it, badge = "연결됨") }
                         }
-                        FallbackRow(title = "코드가 안보이나요?", action = "주변 센서 목록에서 고르기", onClick = {})
+                        FallbackRow(title = "코드가 안보이나요?", action = "주변 센서 목록에서 고르기", onClick = {
+                            nearbySheetOpen = true
+                            scanNearby()
+                        })
                     }
                     draft.step == SettingsStep.MODEL -> ScanStepContent(
                         title = "정수기 연결",
@@ -279,7 +323,7 @@ internal fun SettingsWizard(
                             stepTask is SensorTask.Failed -> SensorFailedBox(stepTask.message) { retry(stepTask) }
                             draft.wifiSsid.isNotBlank() -> WifiConnectedBox(draft.wifiSsid)
                         }
-                        FallbackRow(title = "QR이 없나요?", action = "Wi-Fi 이름• 비밀번호 직접 입력", onClick = {})
+                        FallbackRow(title = "QR이 없나요?", action = "Wi-Fi 이름• 비밀번호 직접 입력", onClick = { wifiSheetOpen = true })
                     }
                 }
             }
@@ -324,6 +368,53 @@ internal fun SettingsWizard(
             },
         )
     }
+
+    if (pressureSheetOpen) {
+        PressureSheet(
+            initial = draft.pressure,
+            onDismiss = { pressureSheetOpen = false },
+            onSelect = { option ->
+                pressureSheetOpen = false
+                draft = draft.copy(pressure = option)
+            },
+        )
+    }
+
+    if (nearbySheetOpen) {
+        NearbySensorSheet(
+            scan = nearbyScan,
+            // A running search may be replaced by another sensor; nothing else runs on step 2.
+            connectEnabled = (task as? SensorTask.Working)?.request.let { it == null || it is SensorRequest.Connect },
+            onRescan = { scanNearby() },
+            onDismiss = { closeNearby() },
+            onConnect = { request ->
+                closeNearby()
+                if (task !is SensorTask.Working) task = null
+                submit(request)
+            },
+        )
+    }
+
+    if (wifiSheetOpen) {
+        ManualWifiSheet(
+            connectEnabled = task !is SensorTask.Working,
+            onDismiss = { wifiSheetOpen = false },
+            onConnect = { request ->
+                wifiSheetOpen = false
+                task = null
+                submit(request)
+            },
+        )
+    }
+}
+
+/** State of the nearby sensor sheet's BLE scan. */
+internal sealed interface NearbyScan {
+    data object Scanning : NearbyScan
+
+    data class Found(val sensors: List<NearbySensor>) : NearbyScan
+
+    data class Failed(val message: String) : NearbyScan
 }
 
 /** The BLE request in progress or the last failed one; success clears it and updates the draft. */
@@ -360,13 +451,13 @@ private fun CardTitle(text: String) {
 
 // Step 1 (79:2246): pressure check and the model/filter summary
 @Composable
-private fun ColumnScope.PurifierStepContent(draft: SettingsDraft) {
+private fun ColumnScope.PurifierStepContent(draft: SettingsDraft, onPressureClick: () -> Unit) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         CardTitle("감압밸브 확인")
         FieldGroup(label = "설정 압력") {
-            SelectBox(label = "설정 압력", value = draft.pressureKgf?.let { "$it" }, placeholder = "압력을 선택해주세요")
+            SelectBox(label = "설정 압력", value = draft.pressure?.summary, placeholder = "압력을 선택해주세요", onClick = onPressureClick)
             HelpText("감압밸브에 적힌 압력(kgf/cm²)을 골라 주세요 • 바코드 없음")
         }
     }
@@ -698,9 +789,12 @@ private fun HelpText(text: String) {
     Text(text = text, style = PloCareTheme.typography.labelMid, color = PloCareColor.GradientMain)
 }
 
-/** Figma select box (247:6159). Option lists are not drawn in Figma, so opening does nothing yet. */
+/**
+ * Figma select box (247:6159). Only the pressure box opens a list (in-house sheet); the maker and model
+ * boxes do nothing until a model catalog exists.
+ */
 @Composable
-private fun SelectBox(label: String, value: String?, placeholder: String) {
+private fun SelectBox(label: String, value: String?, placeholder: String, onClick: () -> Unit = {}) {
     val colors = PloCareColor
     Row(
         modifier = Modifier
@@ -708,7 +802,7 @@ private fun SelectBox(label: String, value: String?, placeholder: String) {
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(colors.Black0Surface)
-            .clickable(role = Role.DropdownList, onClickLabel = "$label 선택", onClick = {})
+            .clickable(role = Role.DropdownList, onClickLabel = "$label 선택", onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
