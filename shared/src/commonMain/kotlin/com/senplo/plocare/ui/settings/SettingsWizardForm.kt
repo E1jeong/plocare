@@ -51,7 +51,7 @@ internal val sampleModelChoice = PurifierModelChoice(
 )
 
 /**
- * Options of the in-house pressure sheet (draft `3:15`, 2026-12-12). [UNKNOWN] sets the default 2.0 kgf/cm².
+ * Options of the in-house pressure sheet (draft `523:1858`, 2026-12-12). [UNKNOWN] sets the default 2.0 kgf/cm².
  * The value stays in the wizard only until the PRV preset path is decided (BLE command extension draft).
  */
 internal enum class PressureOption(val kgf: Double, val label: String, val caption: String? = null) {
@@ -140,14 +140,14 @@ internal fun normalizePop(text: String): String = text.trim().lowercase()
 
 internal fun isValidPop(pop: String): Boolean = pop.length == 8 && pop.all { it in '0'..'9' || it in 'a'..'f' }
 
-/** Connect request from the nearby sensor sheet (draft `4:44`): the listed name plus the typed label code. */
+/** Connect request from the nearby sensor sheet (draft `523:1897`): the listed name plus the typed label code. */
 internal fun nearbyConnectRequest(name: String, typedPop: String): SensorRequest.Connect? {
     val pop = normalizePop(typedPop)
     if (!name.startsWith(SensorProtocol.NAME_PREFIX) || !isValidPop(pop)) return null
     return SensorRequest.Connect(SensorLabel(name, pop))
 }
 
-/** Signal caption of a nearby sensor row (draft `4:44`). */
+/** Signal caption of a nearby sensor row (draft `523:1897`). */
 internal fun signalCaption(rssi: Int): String = when {
     rssi >= -60 -> "신호 강함 • 가까이 있어요"
     rssi >= -75 -> "신호 보통"
@@ -155,7 +155,7 @@ internal fun signalCaption(rssi: Int): String = when {
 }
 
 /**
- * Wi-Fi request from the manual entry sheet (draft `4:80`). The name is sent as typed; an empty password
+ * Wi-Fi request from the manual entry sheet (draft `522:1905`). The name is sent as typed; an empty password
  * is allowed for open networks.
  */
 internal fun manualWifiRequest(ssid: String, password: String): SensorRequest.Wifi? =

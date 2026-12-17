@@ -79,7 +79,7 @@ import plocare.shared.generated.resources.ic_chevron_forward
  * Figma 4-step purifier settings (79:2246, 79:3086, 79:3305 / 94:4155, 94:4460). Steps 2–4 send the
  * scanned value to the sensor over BLE and move on only after the sensor accepts it (user decision
  * 2026-12-05). Pressure options, the nearby sensor list, and manual Wi-Fi entry open in-house sheets
- * (drafts 3:15, 4:44, 4:80; no Figma frames).
+ * (in-house drafts 523:1858, 523:1897, 522:1905 in the designer file).
  */
 @Composable
 fun SettingsWizardScreen(

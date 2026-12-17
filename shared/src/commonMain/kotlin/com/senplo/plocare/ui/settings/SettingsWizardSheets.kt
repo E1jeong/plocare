@@ -99,7 +99,7 @@ private fun SheetField(label: String, content: @Composable ColumnScope.() -> Uni
     }
 }
 
-// Draft 3:15: pressure option rows (component 3:14) and `선택 완료`
+// Draft 523:1858: pressure option rows (component 522:1867) and `선택 완료`
 @Composable
 internal fun PressureSheet(
     initial: PressureOption?,
@@ -163,7 +163,7 @@ internal fun PressureSheet(
     }
 }
 
-// Draft 4:44: sensors found over BLE (radio rows 4:36), the label code field (4:43), `다시 찾기` and `연결`
+// Draft 523:1897: sensors found over BLE (radio rows 522:1881), the label code field (522:1888), `다시 찾기` and `연결`
 @Composable
 internal fun NearbySensorSheet(
     scan: NearbyScan,
@@ -277,7 +277,7 @@ private fun SheetNotice(message: String) {
     )
 }
 
-// Draft 4:80: Wi-Fi name and password fields (4:43 with the `표시` trailing text) and `연결`
+// Draft 522:1905: Wi-Fi name and password fields (522:1888 with the `표시` trailing text) and `연결`
 @Composable
 internal fun ManualWifiSheet(
     connectEnabled: Boolean,
