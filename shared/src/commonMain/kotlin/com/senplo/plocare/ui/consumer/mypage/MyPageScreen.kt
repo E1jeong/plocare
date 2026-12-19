@@ -68,6 +68,7 @@ fun MyPageScreen(
     /** The signed-in user; null shows the Figma sample profile. */
     account: AppSession? = null,
     contactStatus: ContactStatus = ContactStatus.MISSING,
+    visitSummary: VisitSummary = VisitSummary.None,
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
@@ -115,7 +116,10 @@ fun MyPageScreen(
                 ) {
                     SubscriptionCard(modifier = Modifier.weight(1f).fillMaxHeight())
                     VisitCard(
-                        onBookVisit = onBookVisit,
+                        summary = visitSummary,
+                        // A visit needs a purifier, so without one the button starts with adding it.
+                        onBookVisit = { if (devices.isEmpty()) addSheetOpen = true else onBookVisit() },
+                        onOpenHistory = onOpenHistory,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
@@ -308,15 +312,26 @@ private fun SubscriptionCard(modifier: Modifier = Modifier) {
     }
 }
 
-// Visit card (79:3610): Figma has only the empty state, so it is shown as designed.
+// Visit card (79:3610): Figma has only the empty state; an open visit shows its status and first preference.
 @Composable
 private fun VisitCard(
+    summary: VisitSummary,
     onBookVisit: () -> Unit,
+    onOpenHistory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    WhiteCard(modifier = modifier) {
-        CardHeading(label = "방문 예약", value = "예약 없음")
-        ActionBar(action = "방문 예약하기", onClick = onBookVisit, modifier = Modifier.fillMaxWidth())
+    WhiteCard(modifier = modifier, verticalArrangement = Arrangement.SpaceBetween) {
+        Column(modifier = Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            CardHeading(label = "방문 예약", value = summary.title)
+            summary.detail?.let {
+                Text(text = it, style = PloCareTheme.typography.labelMidMedium, color = PloCareColor.Black50Muted)
+            }
+        }
+        if (summary == VisitSummary.None) {
+            ActionBar(action = "방문 예약하기", onClick = onBookVisit, modifier = Modifier.fillMaxWidth())
+        } else {
+            ActionBar(action = "예약 보기", onClick = onOpenHistory, modifier = Modifier.fillMaxWidth())
+        }
     }
 }
 

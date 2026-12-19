@@ -3,6 +3,8 @@ package com.senplo.plocare.ui.consumer.mypage
 import com.senplo.plocare.auth.AppSession
 import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.ui.consumer.RemoteState
+import com.senplo.plocare.ui.consumer.filtercare.Visit
+import com.senplo.plocare.ui.consumer.filtercare.label
 
 /**
  * Figma 283:6603: `제조사 A • A-IN900 4개 필터 • 센서 연결됨`. The sensor part stays `센서 연결됨` like the
@@ -70,6 +72,27 @@ internal fun contactStatus(contact: RemoteState<ContactAddressDraft?>): ContactS
     RemoteState.Loading -> ContactStatus.LOADING
     is RemoteState.Failed -> ContactStatus.FAILED
     is RemoteState.Ready -> if (contact.value == null) ContactStatus.MISSING else ContactStatus.SAVED
+}
+
+/** The visit card (79:3610). */
+data class VisitSummary(val title: String, val detail: String? = null) {
+    companion object {
+        val None = VisitSummary("예약 없음")
+    }
+}
+
+/** The newest open visit; null [visits] is sample data, which has no card state. */
+internal fun visitSummary(visits: RemoteState<List<Visit>>?): VisitSummary = when (visits) {
+    null -> VisitSummary.None
+    RemoteState.Loading -> VisitSummary("확인 중")
+    is RemoteState.Failed -> VisitSummary("불러오지 못했어요")
+    is RemoteState.Ready -> {
+        val open = visits.value.filter { it.status.isOpen }
+        open.firstOrNull()?.let { visit ->
+            val more = if (open.size > 1) " 외 ${open.size - 1}건" else ""
+            VisitSummary(visit.status.label + more, visit.preferences.firstOrNull()?.let { "희망 ${it.label()}" })
+        } ?: VisitSummary.None
+    }
 }
 
 /** Null when no phone number is registered; without an account the Figma sample shows. */

@@ -14,10 +14,9 @@ class PurifierRepository(
     private val _devices = MutableStateFlow(initialDevices)
     val devices: StateFlow<List<PurifierDevice>> = _devices.asStateFlow()
 
-    /** Takes the server's list; local visit tickets stay, because the server has no visits yet. */
+    /** Takes the server's list. */
     fun setDevices(devices: List<PurifierDevice>) {
-        val tickets = _devices.value.associate { it.id to it.visitTicket }
-        _devices.value = devices.map { it.copy(visitTicket = tickets[it.id]) }
+        _devices.value = devices
     }
 
     fun device(id: String): PurifierDevice? = _devices.value.find { it.id == id }

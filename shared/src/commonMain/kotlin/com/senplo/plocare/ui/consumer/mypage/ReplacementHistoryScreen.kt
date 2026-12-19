@@ -19,6 +19,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
@@ -28,12 +33,21 @@ import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.domain.filter.VisitTicket
 import com.senplo.plocare.domain.filter.replacedFilters
 import com.senplo.plocare.domain.filter.replacementSourceLabel
+import com.senplo.plocare.ui.components.PloCareButton
+import com.senplo.plocare.ui.components.PloCareButtonSize
+import com.senplo.plocare.ui.components.PloCareButtonVariant
+import com.senplo.plocare.ui.components.PloCareConfirmDialog
 import com.senplo.plocare.ui.components.PloCareToastHost
 import com.senplo.plocare.ui.components.rememberToastState
+import com.senplo.plocare.ui.consumer.RemoteState
+import com.senplo.plocare.ui.consumer.filtercare.Visit
+import com.senplo.plocare.ui.consumer.filtercare.label
 import com.senplo.plocare.ui.consumer.support.SupportHeader
 import com.senplo.plocare.ui.consumer.support.SupportSectionTitle
+import com.senplo.plocare.ui.consumer.valueOrNull
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
+import kotlinx.coroutines.launch
 
 /** MyPage `예약 • 교체 이력`: each purifier's visit request and every recorded replacement. No Figma frame. */
 @Composable
@@ -42,9 +56,18 @@ internal fun ReplacementHistoryScreen(
     onBack: () -> Unit,
     /** Reads the history again and returns a message when that failed; the last one then stays. */
     onRefresh: suspend () -> String?,
+    /** Null on sample data, where a purifier carries its local ticket. */
+    visits: RemoteState<List<Visit>>? = null,
+    onRetryVisits: () -> Unit = {},
+    /** Returns a message when the visit was not cancelled. */
+    onCancelVisit: suspend (id: String) -> String? = { null },
 ) {
     val colors = PloCareColor
     val toast = rememberToastState()
+    val scope = rememberCoroutineScope()
+    var cancelling by remember { mutableStateOf<Visit?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val visitList = visits?.valueOrNull.orEmpty()
     LaunchedEffect(Unit) { onRefresh()?.let(toast::show) }
 
     Box(modifier = Modifier.fillMaxSize().background(colors.Background).statusBarsPadding()) {
@@ -61,7 +84,27 @@ internal fun ReplacementHistoryScreen(
                 if (devices.isEmpty()) {
                     HistoryCard { MutedText("등록된 정수기가 없어요") }
                 }
-                devices.forEach { device -> DeviceHistory(device) }
+                if (visits is RemoteState.Failed) {
+                    HistoryCard {
+                        MutedText("방문 예약을 불러오지 못했어요. ${visits.message}")
+                        PloCareButton(text = "다시 시도", onClick = onRetryVisits, size = PloCareButtonSize.Small)
+                    }
+                }
+                devices.forEach { device ->
+                    DeviceHistory(
+                        device = device,
+                        visits = visitList.filter { it.purifierId == device.id },
+                        onCancelVisit = { cancelling = it },
+                    )
+                }
+                // The visits of a deleted purifier stay in the user's records.
+                val others = visitList.filter { visit -> devices.none { it.id == visit.purifierId } }
+                if (others.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SupportSectionTitle("지운 정수기", modifier = Modifier.padding(horizontal = 4.dp))
+                        HistoryCard { VisitRows(others, onCancel = { cancelling = it }) }
+                    }
+                }
             }
         }
         PloCareToastHost(
@@ -69,13 +112,65 @@ internal fun ReplacementHistoryScreen(
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 30.dp),
         )
     }
+
+    cancelling?.let { visit ->
+        PloCareConfirmDialog(
+            title = "방문 예약을 취소할까요?",
+            target = visit.preferences.firstOrNull()?.label(),
+            message = "취소한 뒤 다시 요청할 수 있어요",
+            dismissText = "닫기",
+            confirmText = "예약 취소",
+            confirmVariant = PloCareButtonVariant.Danger,
+            busy = busy,
+            onDismiss = { cancelling = null },
+            onConfirm = {
+                busy = true
+                scope.launch {
+                    val failure = onCancelVisit(visit.id)
+                    busy = false
+                    cancelling = null
+                    toast.show(failure ?: "방문 예약을 취소했어요")
+                }
+            },
+        )
+    }
 }
 
 @Composable
-private fun DeviceHistory(device: PurifierDevice) {
+private fun VisitRows(visits: List<Visit>, onCancel: (Visit) -> Unit) {
+    val colors = PloCareColor
+    val typography = PloCareTheme.typography
+    visits.forEachIndexed { index, visit ->
+        if (index > 0) HorizontalDivider(thickness = 1.dp, color = colors.Black10)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            HistoryHeading(title = "방문 예약", label = visit.status.label)
+            visit.preferences.forEachIndexed { rank, preference ->
+                Text(
+                    text = "${rank + 1}순위 ${preference.label()}",
+                    style = typography.labelMidMedium,
+                    color = if (visit.status.isOpen) colors.TextMain else colors.Black50Muted,
+                )
+            }
+            MutedText(visit.filters.joinToString(", ") { "${it.stage}단 ${it.name}" })
+            if (visit.status.isOpen) {
+                MutedText("담당자가 전화로 방문 시간을 정해요")
+                PloCareButton(
+                    text = "예약 취소",
+                    onClick = { onCancel(visit) },
+                    size = PloCareButtonSize.Small,
+                    variant = PloCareButtonVariant.Secondary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceHistory(device: PurifierDevice, visits: List<Visit>, onCancelVisit: (Visit) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SupportSectionTitle(device.nickname, modifier = Modifier.padding(horizontal = 4.dp))
         device.visitTicket?.let { VisitCard(it) }
+        if (visits.isNotEmpty()) HistoryCard { VisitRows(visits, onCancelVisit) }
         HistoryCard {
             if (device.replacementHistory.isEmpty()) MutedText("아직 교체 기록이 없어요")
             device.replacementHistory.forEachIndexed { index, record ->

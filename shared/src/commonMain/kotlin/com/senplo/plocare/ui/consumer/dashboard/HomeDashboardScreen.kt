@@ -389,7 +389,7 @@ private fun PurifierDashboard(
         // Remove confirmation modal (360:3990)
         PloCareConfirmDialog(
             title = "정수기를 제거합니다",
-            message = "한 번 제거한 정수기 데이터는 되돌릴 수 없어요.\n그래도 삭제하시겠습니까?",
+            message = "정수기 데이터가 지워지고 진행 중인 방문 예약도\n취소돼요. 되돌릴 수 없어요. 삭제하시겠습니까?",
             confirmText = "삭제",
             confirmVariant = PloCareButtonVariant.Danger,
             onDismiss = { pendingRemoveId = null },

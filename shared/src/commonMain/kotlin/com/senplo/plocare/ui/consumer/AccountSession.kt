@@ -2,6 +2,9 @@ package com.senplo.plocare.ui.consumer
 
 import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.serverFailureMessage
+import com.senplo.plocare.ui.consumer.filtercare.Visit
+import com.senplo.plocare.ui.consumer.filtercare.VisitRequestDraft
+import com.senplo.plocare.ui.consumer.filtercare.VisitRequestResult
 import com.senplo.plocare.ui.consumer.mypage.ContactAddressDraft
 import com.senplo.plocare.ui.consumer.support.Inquiry
 import com.senplo.plocare.ui.consumer.support.InquiryCategory
@@ -19,6 +22,10 @@ internal sealed interface ContactSaveResult {
 }
 
 private const val CONSENT_REQUIRED = "consent_required"
+private const val CONTACT_REQUIRED = "contact_required"
+private const val VISIT_ALREADY_OPEN = "visit_already_open"
+private const val FILTER_NOT_CURRENT = "filter_not_current"
+private const val VISIT_COMPLETED = "visit_completed"
 
 /** The user's own records. Without a [server] they live only as long as the app runs. */
 internal class AccountSession(private val server: AccountServer?) {
@@ -79,6 +86,47 @@ internal class AccountSession(private val server: AccountServer?) {
             return e.serverFailureMessage()
         }
         _contact.value = RemoteState.Ready(null)
+        return null
+    }
+
+    private val _visits = MutableStateFlow<RemoteState<List<Visit>>>(RemoteState.Loading)
+
+    /** Every visit request, newest first; null without a server, where a purifier carries its local ticket. */
+    val visits: StateFlow<RemoteState<List<Visit>>>? = if (server == null) null else _visits.asStateFlow()
+
+    suspend fun loadVisits() {
+        if (server == null) return
+        if (_visits.value is RemoteState.Failed) _visits.value = RemoteState.Loading
+        _visits.value = _visits.value.reread(server::visits)
+    }
+
+    suspend fun requestVisit(purifierId: String, draft: VisitRequestDraft): VisitRequestResult {
+        val visit = try {
+            checkNotNull(server).requestVisit(purifierId, draft)
+        } catch (e: ApiException) {
+            return when ((e as? ApiException.Status)?.reason) {
+                CONTACT_REQUIRED -> VisitRequestResult.ContactRequired
+                VISIT_ALREADY_OPEN -> VisitRequestResult.AlreadyOpen
+                FILTER_NOT_CURRENT -> VisitRequestResult.FiltersChanged
+                else -> VisitRequestResult.Failed(e.serverFailureMessage())
+            }
+        }
+        _visits.value.valueOrNull?.let { _visits.value = RemoteState.Ready(listOf(visit) + it) }
+        return VisitRequestResult.Sent
+    }
+
+    /** Returns a message when the visit was not cancelled. */
+    suspend fun cancelVisit(id: String): String? {
+        val visit = try {
+            checkNotNull(server).cancelVisit(id)
+        } catch (e: ApiException) {
+            if ((e as? ApiException.Status)?.reason != VISIT_COMPLETED) return e.serverFailureMessage()
+            loadVisits()
+            return "이미 끝난 방문이라 취소할 수 없어요."
+        }
+        _visits.value.valueOrNull?.let { visits ->
+            _visits.value = RemoteState.Ready(visits.map { if (it.id == id) visit else it })
+        }
         return null
     }
 }

@@ -12,6 +12,7 @@ import com.senplo.plocare.navigation.CONSUMER_DEVICE_ID_KEY
 import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.PurifierServer
 import com.senplo.plocare.network.serverFailureMessage
+import com.senplo.plocare.ui.consumer.filtercare.VisitRequestResult
 import com.senplo.plocare.ui.settings.ModelCatalogStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -123,8 +124,14 @@ class ConsumerDeviceSession(
         return null
     }
 
-    internal fun requestVisit(draft: VisitRequestDraft) {
-        // The local ticket holds one slot; the first preference stands in until center confirmation exists.
+    /** Requests a visit for the selected purifier; on sample data it only leaves a local ticket. */
+    internal suspend fun requestVisit(draft: VisitRequestDraft): VisitRequestResult {
+        if (server != null) {
+            val result = account.requestVisit(selectedDevice().id, draft)
+            if (result == VisitRequestResult.FiltersChanged) refresh()
+            return result
+        }
+        // The local ticket holds one slot, the first preference.
         val first = requireNotNull(draft.preferences.firstOrNull()) { "No visit preference" }
         repository.requestVisit(
             selectedDevice().id,
@@ -135,6 +142,7 @@ class ConsumerDeviceSession(
                 address = draft.address.trim(),
             ),
         )
+        return VisitRequestResult.Sent
     }
 
     /** [name] is 1 to [PURIFIER_NAME_LIMIT] characters. Returns a message when the purifier kept its old name. */
@@ -157,6 +165,8 @@ class ConsumerDeviceSession(
             return e.serverFailureMessage()
         }
         repository.removeDevice(id)
+        // The server cancelled the open visit of this purifier.
+        account.loadVisits()
         if (selectedId.value == id) {
             devices.value.firstOrNull()?.let { savedStateHandle[CONSUMER_DEVICE_ID_KEY] = it.id }
         }

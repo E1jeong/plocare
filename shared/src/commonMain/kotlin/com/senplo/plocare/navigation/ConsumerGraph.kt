@@ -34,11 +34,13 @@ import com.senplo.plocare.ui.consumer.filtercare.FilterPurchaseScreen
 import com.senplo.plocare.ui.consumer.filtercare.VisitRequestScreen
 import com.senplo.plocare.ui.consumer.filtercare.decodeVisitFilterIds
 import com.senplo.plocare.ui.consumer.filtercare.encodeVisitFilterIds
+import com.senplo.plocare.ui.consumer.filtercare.openVisit
 import com.senplo.plocare.ui.consumer.mypage.ContactAddressScreen
 import com.senplo.plocare.ui.consumer.mypage.ContactConsent
 import com.senplo.plocare.ui.consumer.mypage.ProfileEditScreen
 import com.senplo.plocare.ui.consumer.mypage.ReplacementHistoryScreen
 import com.senplo.plocare.ui.consumer.mypage.contactStatus
+import com.senplo.plocare.ui.consumer.mypage.visitSummary
 import com.senplo.plocare.ui.consumer.support.FaqScreen
 import com.senplo.plocare.ui.consumer.support.InquiryScreen
 import com.senplo.plocare.ui.consumer.support.MyInquiriesScreen
@@ -64,6 +66,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
         if (api != null) {
             LaunchedEffect(session) { session.refresh() }
             LaunchedEffect(session) { session.account.loadContact() }
+            LaunchedEffect(session) { session.account.loadVisits() }
         }
         val tabName by entry.savedStateHandle
             .getStateFlow(CONSUMER_TAB_KEY, ConsumerTabItem.DASHBOARD.name)
@@ -77,6 +80,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
         val now by session.now.collectAsState()
         val loadState by session.loadState.collectAsState()
         val contact by session.account.contact.collectAsState()
+        val visits = session.account.visits?.collectAsState()?.value
         val account = api?.sessions?.session?.collectAsState()?.value
         val snapshot = session.dashboardSnapshot()
         PloCareTheme(audience = AppAudience.USER) {
@@ -99,12 +103,14 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
                 onAddPurifier = navController.rememberPurifierAdder(session),
                 account = account,
                 contactStatus = contactStatus(contact),
+                visitSummary = visitSummary(visits),
                 onBookVisit = { filterIds ->
-                    // Visit care needs a purifier; with none registered the entry does nothing.
                     if (devices.isNotEmpty()) {
-                        navController.navigate(Route.VisitRequest(encodeVisitFilterIds(filterIds))) {
-                            launchSingleTop = true
-                        }
+                        // A purifier takes one open visit at a time, so an open one is shown instead of a new form.
+                        val open = visits?.valueOrNull?.openVisit(session.selectedDevice().id)
+                        navController.navigate(
+                            if (open == null) Route.VisitRequest(encodeVisitFilterIds(filterIds)) else Route.ReplacementHistory,
+                        ) { launchSingleTop = true }
                     }
                 },
                 onOpenPurchase = { filterIds ->
@@ -218,8 +224,13 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
     composable<Route.ReplacementHistory> { entry ->
         val session = navController.rememberConsumerSession(entry, api)
         val devices by session.devices.collectAsState()
+        val scope = rememberCoroutineScope()
+        LaunchedEffect(session) { session.account.loadVisits() }
         ReplacementHistoryScreen(
             devices = devices,
+            visits = session.account.visits?.collectAsState()?.value,
+            onRetryVisits = { scope.launch { session.account.loadVisits() } },
+            onCancelVisit = session.account::cancelVisit,
             onBack = { navController.popBackStack() },
             onRefresh = {
                 session.refresh()
@@ -294,12 +305,19 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
             snapshot = snapshot,
             preselectedFilterIds = decodeVisitFilterIds(route.filterIds),
             onBack = { navController.popBackStack() },
-            onRequested = { draft ->
-                session.requestVisit(draft)
-                parent.savedStateHandle[CONSUMER_TAB_KEY] = ConsumerTabItem.DASHBOARD.name
+            contact = contact,
+            isSample = api == null,
+            onRequest = session::requestVisit,
+            onSubmitted = {
+                if (api == null) parent.savedStateHandle[CONSUMER_TAB_KEY] = ConsumerTabItem.DASHBOARD.name
+                navController.popBackStack()
             },
-            onSubmitted = { navController.popBackStack() },
-            contact = contact.valueOrNull,
+            onOpenVisits = {
+                navController.navigate(Route.ReplacementHistory) {
+                    popUpTo<Route.VisitRequest> { inclusive = true }
+                    launchSingleTop = true
+                }
+            },
             onChangeAddress = { navController.navigate(Route.ContactAddress) { launchSingleTop = true } },
         )
     }

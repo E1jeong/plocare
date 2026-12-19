@@ -56,7 +56,7 @@ class ConsumerDeviceSessionTest {
     }
 
     @Test
-    fun visitRequestKeepsScheduleAndContactOnSelectedDevice() {
+    fun visitRequestKeepsScheduleAndContactOnSelectedDevice() = runTest {
         val session = ConsumerDeviceSession(SavedStateHandle(), timeZone, now)
         session.select(DashboardFixtures.OFFICE_ID)
 

@@ -1,8 +1,13 @@
 package com.senplo.plocare.ui.consumer
 
 import com.senplo.plocare.network.ApiInquiryCategory
+import com.senplo.plocare.network.ApiVisitPreference
+import com.senplo.plocare.network.ApiVisitWindow
 import com.senplo.plocare.network.CreateInquiryRequest
+import com.senplo.plocare.network.CreateVisitRequest
 import com.senplo.plocare.network.PloCareApi
+import com.senplo.plocare.ui.consumer.filtercare.Visit
+import com.senplo.plocare.ui.consumer.filtercare.VisitRequestDraft
 import com.senplo.plocare.ui.consumer.mypage.ContactAddressDraft
 import com.senplo.plocare.ui.consumer.support.Inquiry
 import com.senplo.plocare.ui.consumer.support.InquiryCategory
@@ -22,4 +27,16 @@ class AccountServer(private val api: PloCareApi) {
 
     internal suspend fun sendInquiry(category: InquiryCategory, content: String): Inquiry =
         api.createInquiry(CreateInquiryRequest(ApiInquiryCategory.valueOf(category.name), content)).toInquiry()
+
+    internal suspend fun visits(): List<Visit> = api.visits().map { it.toVisit() }
+
+    internal suspend fun requestVisit(purifierId: String, draft: VisitRequestDraft): Visit = api.createVisit(
+        CreateVisitRequest(
+            purifierId = purifierId,
+            filterIds = draft.selectedFilterIds.toList(),
+            preferences = draft.preferences.map { ApiVisitPreference(it.date, ApiVisitWindow.valueOf(it.window.name)) },
+        ),
+    ).toVisit()
+
+    internal suspend fun cancelVisit(id: String): Visit = api.cancelVisit(id).toVisit()
 }

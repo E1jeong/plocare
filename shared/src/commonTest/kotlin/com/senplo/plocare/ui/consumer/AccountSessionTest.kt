@@ -2,9 +2,17 @@ package com.senplo.plocare.ui.consumer
 
 import com.senplo.plocare.network.Answer
 import com.senplo.plocare.network.FakeServer
+import com.senplo.plocare.ui.consumer.filtercare.VisitPreference
+import com.senplo.plocare.ui.consumer.filtercare.VisitRequestDraft
+import com.senplo.plocare.ui.consumer.filtercare.VisitRequestResult
+import com.senplo.plocare.ui.consumer.filtercare.VisitStatus
+import com.senplo.plocare.ui.consumer.filtercare.VisitTimeWindow
+import com.senplo.plocare.ui.consumer.filtercare.openVisit
 import com.senplo.plocare.ui.consumer.mypage.ContactAddressDraft
 import com.senplo.plocare.ui.consumer.mypage.ContactStatus
+import com.senplo.plocare.ui.consumer.mypage.VisitSummary
 import com.senplo.plocare.ui.consumer.mypage.contactStatus
+import com.senplo.plocare.ui.consumer.mypage.visitSummary
 import com.senplo.plocare.ui.consumer.support.InquiryCategory
 import com.senplo.plocare.ui.consumer.support.TermsDocument
 import kotlinx.coroutines.test.runTest
@@ -15,6 +23,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.datetime.LocalDate
 
 class AccountSessionTest {
     private val version = TermsDocument.PRIVACY_CONSENT.version
@@ -103,6 +112,68 @@ class AccountSessionTest {
         // Without an account the screens show samples, and sending stays local.
         assertNull(AccountSession(null).inquiries)
         assertNull(AccountSession(null).sendInquiry(InquiryCategory.OTHER, "x"))
+    }
+
+    private fun visit(id: String, status: String, purifier: String = "\"p1\"") =
+        """{"id":"$id","status":"$status","purifier_id":$purifier,"purifier_nickname":"주방","model_code":null,
+        "filters":[{"stage":1,"name":"세디먼트","filter_type":"sediment"}],
+        "preferences":[{"date":"2026-12-22","window":"afternoon"},{"date":"2026-12-23","window":"morning"}],
+        "contact":null,"created_at":1797400000,"cancelled_at":null}"""
+
+    private val visitDraft = VisitRequestDraft(
+        contact = "010-****-5678",
+        address = "서울",
+        selectedFilterIds = setOf("f1", "f2"),
+        preferences = listOf(
+            VisitPreference(LocalDate(2026, 12, 22), VisitTimeWindow.AFTERNOON),
+            VisitPreference(LocalDate(2026, 12, 23), VisitTimeWindow.MORNING),
+        ),
+    )
+
+    @Test
+    fun visitIsRequestedShownAndCancelled() = runTest {
+        val server = FakeServer()
+        server.on("GET /v1/visit-requests", Answer(200, "[${visit("v1", "cancelled")}]"), Answer(200, "[${visit("v2", "completed")}]"))
+        server.on("POST /v1/visit-requests", Answer(201, visit("v2", "requested")))
+        server.on("POST /v1/visit-requests/v2/cancel", Answer(500), Answer(200, visit("v2", "cancelled")), conflict("visit_completed"))
+        val session = session(server)
+        assertEquals("확인 중", visitSummary(session.visits?.value).title)
+        session.loadVisits()
+        assertEquals(VisitSummary.None, visitSummary(session.visits?.value))
+
+        assertEquals(VisitRequestResult.Sent, session.requestVisit("p1", visitDraft))
+        assertEquals(
+            """{"purifier_id":"p1","filter_ids":["f1","f2"],"preferences":[{"date":"2026-12-22","window":"afternoon"},""" +
+                """{"date":"2026-12-23","window":"morning"}]}""",
+            server.bodies["POST /v1/visit-requests"],
+        )
+        assertEquals(VisitSummary("요청 접수", "희망 12월 22일(화) 오후"), visitSummary(session.visits?.value))
+        val visits = assertNotNull(session.visits?.value?.valueOrNull)
+        assertEquals("v2", visits.openVisit("p1")?.id)
+        assertNull(visits.openVisit("p2"))
+
+        assertNotNull(session.cancelVisit("v2"))
+        assertEquals("요청 접수", visitSummary(session.visits?.value).title)
+        assertNull(session.cancelVisit("v2"))
+        assertEquals(VisitSummary.None, visitSummary(session.visits?.value))
+        // A visit that took place meanwhile is read again.
+        assertNotNull(session.cancelVisit("v2"))
+        assertEquals(VisitStatus.COMPLETED, session.visits?.value?.valueOrNull?.single()?.status)
+    }
+
+    @Test
+    fun everyVisitRefusalIsToldApart() = runTest {
+        val server = FakeServer()
+        server.on(
+            "POST /v1/visit-requests",
+            conflict("contact_required"), conflict("visit_already_open"), conflict("filter_not_current"),
+            conflict("something_new"), Answer(409, "no json"), Answer(400),
+        )
+        val session = session(server)
+        assertEquals(VisitRequestResult.ContactRequired, session.requestVisit("p1", visitDraft))
+        assertEquals(VisitRequestResult.AlreadyOpen, session.requestVisit("p1", visitDraft))
+        assertEquals(VisitRequestResult.FiltersChanged, session.requestVisit("p1", visitDraft))
+        repeat(3) { assertIs<VisitRequestResult.Failed>(session.requestVisit("p1", visitDraft)) }
     }
 
     @Test

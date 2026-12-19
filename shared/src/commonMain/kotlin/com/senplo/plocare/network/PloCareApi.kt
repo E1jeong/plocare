@@ -103,6 +103,15 @@ class PloCareApi(
     suspend fun createInquiry(request: CreateInquiryRequest): InquiryResponse =
         authorized(HttpMethod.Post, "/v1/inquiries", request).read()
 
+    /** Every status, newest first. */
+    suspend fun visits(): List<VisitResponse> = authorized(HttpMethod.Get, "/v1/visit-requests").read()
+
+    suspend fun createVisit(request: CreateVisitRequest): VisitResponse =
+        authorized(HttpMethod.Post, "/v1/visit-requests", request).read()
+
+    suspend fun cancelVisit(id: String): VisitResponse =
+        authorized(HttpMethod.Post, "/v1/visit-requests/$id/cancel").read()
+
     suspend fun createClaim(purifierId: String): CreateClaimResponse =
         authorized(HttpMethod.Post, "/v1/devices/claims", CreateClaimRequest(purifierId)).read()
 

@@ -244,6 +244,41 @@ data class InquiryResponse(
     @SerialName("created_at") val createdAt: Long,
 )
 
+@Serializable
+enum class ApiVisitWindow {
+    @SerialName("morning") MORNING,
+    @SerialName("afternoon") AFTERNOON,
+}
+
+@Serializable
+enum class ApiVisitStatus {
+    @SerialName("requested") REQUESTED,
+    @SerialName("confirmed") CONFIRMED,
+    @SerialName("completed") COMPLETED,
+    @SerialName("cancelled") CANCELLED,
+}
+
+@Serializable
+data class ApiVisitPreference(val date: LocalDate, val window: ApiVisitWindow)
+
+@Serializable
+data class CreateVisitRequest(
+    @SerialName("purifier_id") val purifierId: String,
+    @SerialName("filter_ids") val filterIds: List<String>,
+    val preferences: List<ApiVisitPreference>,
+)
+
+@Serializable
+data class VisitResponse(
+    val id: String,
+    val status: ApiVisitStatus,
+    @SerialName("purifier_id") val purifierId: String?,
+    @SerialName("purifier_nickname") val purifierNickname: String?,
+    val filters: List<ReplacedFilterResponse>,
+    val preferences: List<ApiVisitPreference>,
+    @SerialName("created_at") val createdAt: Long,
+)
+
 /** The code of a `409`, where one route has several reasons. */
 @Serializable
 data class ConflictResponse(val code: String? = null)

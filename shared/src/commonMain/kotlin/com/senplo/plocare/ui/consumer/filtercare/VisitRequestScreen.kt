@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,11 +49,17 @@ import com.senplo.plocare.domain.filter.DashboardSnapshot
 import com.senplo.plocare.ui.components.PloCareButton
 import com.senplo.plocare.ui.components.PloCareButtonSize
 import com.senplo.plocare.ui.components.PloCareCheckMark
+import com.senplo.plocare.ui.components.PloCareConfirmDialog
 import com.senplo.plocare.ui.components.PloCareDateCell
 import com.senplo.plocare.ui.components.PloCareDateCellState
+import com.senplo.plocare.ui.components.PloCareToastHost
+import com.senplo.plocare.ui.components.rememberToastState
+import com.senplo.plocare.ui.consumer.RemoteState
 import com.senplo.plocare.ui.consumer.mypage.ContactAddressDraft
+import com.senplo.plocare.ui.consumer.valueOrNull
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
+import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -71,16 +78,22 @@ private val WEEKDAY_HEADERS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "
 internal fun VisitRequestScreen(
     snapshot: DashboardSnapshot,
     preselectedFilterIds: List<String>,
+    contact: RemoteState<ContactAddressDraft?>,
+    /** Without a server the request stays a local preview with a sample contact. */
+    isSample: Boolean,
     onBack: () -> Unit,
-    onRequested: (VisitRequestDraft) -> Unit,
+    onRequest: suspend (VisitRequestDraft) -> VisitRequestResult,
     onSubmitted: () -> Unit,
-    onChangeAddress: () -> Unit = {},
-    /** Null uses the sample contact. */
-    contact: ContactAddressDraft? = null,
+    onChangeAddress: () -> Unit,
+    /** Opens the list with the visit that is already open. */
+    onOpenVisits: () -> Unit,
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
-    val visitContact = remember(contact) { visitContact(contact) }
+    val savedContact = contact.valueOrNull
+    val visitContact = if (savedContact != null || isSample) visitContact(savedContact) else null
+    val scope = rememberCoroutineScope()
+    val toast = rememberToastState()
     val today = remember { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
     val calendarDays = remember(today) { visitCalendarDays(today) }
     val initialSelected = remember(preselectedFilterIds, snapshot.filters) {
@@ -89,104 +102,169 @@ internal fun VisitRequestScreen(
     }
 
     var selectedFilterIds by rememberSaveable { mutableStateOf(initialSelected) }
-    var preferredDates by remember { mutableStateOf(listOf<LocalDate>()) }
-    var windows by remember { mutableStateOf(mapOf<LocalDate, VisitTimeWindow>()) }
+    var preferences by rememberSaveable(stateSaver = VisitPreferencesSaver) { mutableStateOf(emptyList()) }
     var submitted by rememberSaveable { mutableStateOf(false) }
-    val canSubmit = selectedFilterIds.isNotEmpty() && preferredDates.size == MAX_VISIT_PREFERENCES
+    var alreadyOpen by rememberSaveable { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    // A filter that was replaced meanwhile is no longer in the list.
+    val currentIds = selectedFilterIds.filter { id -> snapshot.filters.any { it.id == id } }
+    val canSubmit = !busy && currentIds.isNotEmpty() && preferences.isNotEmpty()
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.Background)
-            .statusBarsPadding(),
-    ) {
-        // Header (114:594)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    fun submit(contact: VisitContact) {
+        busy = true
+        scope.launch {
+            val result = onRequest(
+                VisitRequestDraft(
+                    contact = contact.phoneMasked,
+                    address = "${contact.address} ${contact.addressDetail}".trim(),
+                    selectedFilterIds = currentIds.toSet(),
+                    preferences = preferences,
+                ),
+            )
+            busy = false
+            when (result) {
+                VisitRequestResult.Sent -> submitted = true
+                VisitRequestResult.AlreadyOpen -> alreadyOpen = true
+                VisitRequestResult.ContactRequired -> onChangeAddress()
+                VisitRequestResult.FiltersChanged -> toast.show("필터 정보가 바뀌었어요. 교체할 필터를 다시 골라 주세요.")
+                is VisitRequestResult.Failed -> toast.show(result.message)
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(colors.Background).statusBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Header (114:594)
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button, onClick = onBack)
-                    .padding(vertical = 4.dp, horizontal = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(painter = painterResource(Res.drawable.ic_back), contentDescription = "뒤로", tint = colors.TextMain)
-                Text(
-                    text = "방문 케어 예약",
-                    style = typography.titleLarge,
-                    color = colors.TextMain,
-                    modifier = Modifier.semantics { heading() },
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClick = onBack)
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painter = painterResource(Res.drawable.ic_back), contentDescription = "뒤로", tint = colors.TextMain)
+                    Text(
+                        text = "방문 케어 예약",
+                        style = typography.titleLarge,
+                        color = colors.TextMain,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                if (visitContact == null) {
+                    MissingContactCard(contact, onOpenContact = onChangeAddress)
+                } else {
+                    AddressCard(contact = visitContact, onChangeAddress = onChangeAddress)
+                }
+                FilterChipsField(
+                    snapshot = snapshot,
+                    selectedIds = currentIds,
+                    onToggle = { id ->
+                        selectedFilterIds = if (id in currentIds) currentIds - id else currentIds + id
+                    },
+                )
+                VisitDateCard(
+                    today = today,
+                    days = calendarDays,
+                    preferences = preferences,
+                    onToggleDate = { date -> preferences = toggleVisitDate(preferences, date) },
+                    onWindowChange = { date, window ->
+                        preferences = preferences.map { if (it.date == date) it.copy(window = window) else it }
+                    },
+                )
+            }
+
+            // Bottom action (114:1310)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 16.dp),
+            ) {
+                PloCareButton(
+                    text = if (visitContact == null) "연락처 • 주소 등록하기" else "방문 요청 보내기",
+                    onClick = { if (visitContact == null) onChangeAddress() else submit(visitContact) },
+                    size = PloCareButtonSize.Large,
+                    enabled = if (visitContact == null) contact != RemoteState.Loading else canSubmit,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(top = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            AddressCard(contact = visitContact, onChangeAddress = onChangeAddress)
-            FilterChipsField(
-                snapshot = snapshot,
-                selectedIds = selectedFilterIds,
-                onToggle = { id ->
-                    selectedFilterIds = if (id in selectedFilterIds) selectedFilterIds - id else selectedFilterIds + id
-                },
-            )
-            VisitDateCard(
-                today = today,
-                days = calendarDays,
-                preferredDates = preferredDates,
-                windows = windows,
-                onToggleDate = { date -> preferredDates = toggleVisitDate(preferredDates, date) },
-                onWindowChange = { date, window -> windows = windows + (date to window) },
-            )
-        }
-
-        // Bottom action (114:1310)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 16.dp),
-        ) {
-            PloCareButton(
-                text = "방문 요청 보내기",
-                onClick = {
-                    onRequested(
-                        VisitRequestDraft(
-                            contact = visitContact.phoneMasked,
-                            address = "${visitContact.address} ${visitContact.addressDetail}".trim(),
-                            selectedFilterIds = selectedFilterIds.toSet(),
-                            preferences = preferredDates.map { date ->
-                                VisitPreference(date, windows[date] ?: VisitTimeWindow.MORNING)
-                            },
-                        ),
-                    )
-                    submitted = true
-                },
-                size = PloCareButtonSize.Large,
-                enabled = canSubmit,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        PloCareToastHost(
+            state = toast,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 100.dp),
+        )
     }
 
     if (submitted) {
         VisitSubmittedDialog(
+            isSample = isSample,
             onConfirm = {
                 submitted = false
                 onSubmitted()
             },
         )
+    }
+    if (alreadyOpen) {
+        PloCareConfirmDialog(
+            title = "이미 진행 중인 예약이 있어요",
+            message = "한 정수기에는 방문 예약을 하나만 할 수 있어요.\n날짜를 바꾸려면 예약을 취소하고 다시 요청해 주세요",
+            dismissText = "닫기",
+            confirmText = "예약 보기",
+            onDismiss = { alreadyOpen = false },
+            onConfirm = {
+                alreadyOpen = false
+                onOpenVisits()
+            },
+        )
+    }
+}
+
+/** A visit needs a saved phone number and address; the form below stays usable meanwhile. */
+@Composable
+private fun MissingContactCard(contact: RemoteState<ContactAddressDraft?>, onOpenContact: () -> Unit) {
+    val colors = PloCareColor
+    val typography = PloCareTheme.typography
+    Column(
+        modifier = Modifier
+            .padding(horizontal = 16.dp)
+            .fillMaxWidth()
+            .background(colors.White, RoundedCornerShape(12.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = when (contact) {
+                RemoteState.Loading -> "연락처와 주소를 불러오고 있어요"
+                is RemoteState.Failed -> contact.message
+                is RemoteState.Ready -> "방문할 주소와 연락처를 등록해 주세요"
+            },
+            style = typography.labelMidMedium,
+            color = colors.TextMain,
+        )
+        if (contact != RemoteState.Loading) {
+            PloCareButton(
+                text = if (contact is RemoteState.Failed) "다시 불러오기" else "연락처 • 주소 등록",
+                onClick = onOpenContact,
+                size = PloCareButtonSize.Small,
+            )
+        }
     }
 }
 
@@ -310,8 +388,7 @@ private fun FilterChipsField(
 private fun VisitDateCard(
     today: LocalDate,
     days: List<LocalDate>,
-    preferredDates: List<LocalDate>,
-    windows: Map<LocalDate, VisitTimeWindow>,
+    preferences: List<VisitPreference>,
     onToggleDate: (LocalDate) -> Unit,
     onWindowChange: (LocalDate, VisitTimeWindow) -> Unit,
 ) {
@@ -338,7 +415,7 @@ private fun VisitDateCard(
                 modifier = Modifier.semantics { heading() },
             )
             Text(
-                text = "${preferredDates.size}/$MAX_VISIT_PREFERENCES",
+                text = "${preferences.size}/$MAX_VISIT_PREFERENCES",
                 style = typography.labelMidMedium,
                 color = colors.Primary,
             )
@@ -363,7 +440,7 @@ private fun VisitDateCard(
                         PloCareDateCell(
                             dayText = date.day.toString(),
                             state = when {
-                                date in preferredDates -> PloCareDateCellState.Selected
+                                preferences.any { it.date == date } -> PloCareDateCellState.Selected
                                 isVisitDateSelectable(date, today) -> PloCareDateCellState.Active
                                 else -> PloCareDateCellState.Disabled
                             },
@@ -379,10 +456,18 @@ private fun VisitDateCard(
             modifier = Modifier.padding(top = 10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            preferredDates.forEach { date ->
+            if (preferences.isEmpty()) {
+                Text(
+                    text = "내일부터 1~3일을 골라 주세요. 고른 순서가 희망 순위예요",
+                    style = typography.labelMidMedium,
+                    color = colors.Black50Muted,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+            }
+            preferences.forEach { (date, window) ->
                 PreferenceRow(
                     date = date,
-                    window = windows[date] ?: VisitTimeWindow.MORNING,
+                    window = window,
                     onRemove = { onToggleDate(date) },
                     onWindowChange = { onWindowChange(date, it) },
                 )
@@ -459,11 +544,11 @@ private fun PreferenceRow(
 }
 
 @Composable
-private fun VisitSubmittedDialog(onConfirm: () -> Unit) {
+private fun VisitSubmittedDialog(isSample: Boolean, onConfirm: () -> Unit) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     val shape = RoundedCornerShape(16.dp)
-    // No Figma frame yet: the local preview reuses the modal styling of 360:3990.
+    // No Figma frame: the dialog reuses the modal styling of 360:3990.
     Dialog(onDismissRequest = onConfirm) {
         Column(
             modifier = Modifier
@@ -479,14 +564,18 @@ private fun VisitSubmittedDialog(onConfirm: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "방문 요청을 앱 세션에 저장했습니다.",
+                    text = if (isSample) "방문 요청을 앱 세션에 저장했습니다." else "방문 요청을 보냈어요",
                     style = typography.titleLarge,
                     color = colors.TextMain,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { heading() },
                 )
                 Text(
-                    text = "로컬 미리보기입니다. 파트너에게 전달되거나 서버에 저장되지 않습니다.",
+                    text = if (isSample) {
+                        "로컬 미리보기입니다. 파트너에게 전달되거나 서버에 저장되지 않습니다."
+                    } else {
+                        "담당자가 확인한 뒤 전화로 방문 시간을 정해요.\n마이페이지 > 예약 • 교체 이력에서 볼 수 있어요"
+                    },
                     style = typography.labelMidMedium,
                     color = colors.GrayChateau,
                     textAlign = TextAlign.Center,
