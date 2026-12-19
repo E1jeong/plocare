@@ -9,13 +9,16 @@ import com.senplo.plocare.domain.filter.ManagementType
 import com.senplo.plocare.domain.filter.ReplacementSource
 import com.senplo.plocare.domain.filter.buildWaterReportChart
 import com.senplo.plocare.domain.filter.buildWaterReportHistory
+import com.senplo.plocare.domain.filter.replacementDateRange
 import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
 import com.senplo.plocare.ui.consumer.DeviceLoadState
 import com.senplo.plocare.ui.consumer.FILTERS_CHANGED_MESSAGE
+import com.senplo.plocare.ui.consumer.UNDO_TOO_LATE_MESSAGE
 import com.senplo.plocare.ui.settings.ModelCatalogStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -34,7 +37,7 @@ private const val PURIFIER = """{"id":"p1","nickname":null,"model_code":"A-IN900
 private const val USAGE = """{"purifier_id":"p1","total_ml":12500,"today_ml":500,"daily_avg_ml":2500,
  "recent_daily":[{"date":"2026-12-17","vol_ml":2000},{"date":"2026-12-18","vol_ml":3000}],"last_seen_at":1797399000,"filters":[]}"""
 
-private const val HISTORY = """[{"replaced_on":"2026-12-10","source":"self","total_ml":9000,
+private const val HISTORY = """[{"id":"r1","undo_until":1797486400,"replaced_on":"2026-12-10","source":"self","total_ml":9000,
  "filters":[{"stage":1,"name":"세디먼트","filter_type":"sediment"},{"stage":2,"name":"프리카본","filter_type":"pre_carbon"}]}]"""
 
 class PloCareApiTest {
@@ -173,6 +176,39 @@ class PloCareApiTest {
         assertEquals(FILTERS_CHANGED_MESSAGE, session.replaceFilters(listOf("f1")))
         assertEquals(3, server.calls.count { it == "GET /v1/purifiers" })
         assertEquals(1, session.selectedDevice().replacementHistory.size)
+    }
+
+    @Test
+    fun replacementTakesAnEarlierDayAndCanBeUndone() = runTest {
+        val server = FakeServer()
+        server.on("GET /v1/purifiers", Answer(200, "[$PURIFIER]"))
+        server.on("GET /v1/purifiers/p1/usage", Answer(200, USAGE))
+        server.on("GET /v1/purifiers/p1/replacements", Answer(200, "[]"), Answer(200, HISTORY), Answer(200, HISTORY), Answer(200, "[]"))
+        server.on("POST /v1/purifiers/p1/replacements", Answer(201, PURIFIER))
+        server.on(
+            "DELETE /v1/purifiers/p1/replacements/r1",
+            Answer(500), Answer(409, """{"code":"undo_not_possible"}"""), Answer(200, PURIFIER), Answer(404),
+        )
+        val session = ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api))
+        session.refresh()
+        assertNull(session.replaceFilters(listOf("f1"), LocalDate(2026, 12, 10)))
+        assertEquals("""{"filter_ids":["f1"],"replaced_on":"2026-12-10"}""", server.bodies["POST /v1/purifiers/p1/replacements"])
+        val record = session.selectedDevice().replacementHistory.single()
+        assertTrue(record.canUndo(Instant.fromEpochSeconds(1_797_486_399)))
+        assertFalse(record.canUndo(Instant.fromEpochSeconds(1_797_486_400)))
+
+        // The server fails once, so the record stays.
+        assertNotNull(assertNotNull(session.undoLastReplacement())())
+        assertEquals(UNDO_TOO_LATE_MESSAGE, session.undoReplacement("p1", "r1"))
+        assertNull(session.undoReplacement("p1", "r1"))
+        assertEquals(emptyList(), session.selectedDevice().replacementHistory)
+        // An undone record counts as undone.
+        assertNull(session.undoReplacement("p1", "r1"))
+
+        // The day can be no earlier than the latest install day of the chosen filters.
+        val device = session.selectedDevice()
+        assertEquals(LocalDate(2026, 12, 1)..LocalDate(2026, 12, 19), device.replacementDateRange(listOf("f1"), LocalDate(2026, 12, 19)))
+        assertEquals(LocalDate(2026, 11, 1)..LocalDate(2026, 11, 1), device.replacementDateRange(listOf("f1"), LocalDate(2026, 11, 1)))
     }
 
     @Test

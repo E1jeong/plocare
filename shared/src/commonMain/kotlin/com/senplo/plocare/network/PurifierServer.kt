@@ -5,6 +5,7 @@ import com.senplo.plocare.domain.filter.PurifierModelCatalogEntry
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.datetime.LocalDate
 
 /** The signed-in user's purifiers on the server, as the domain model the Consumer screens use. */
 class PurifierServer(private val api: PloCareApi) {
@@ -27,7 +28,10 @@ class PurifierServer(private val api: PloCareApi) {
         api.updatePurifier(purifierId, UpdatePurifierRequest(nickname = nickname))
     }
 
-    suspend fun replaceFilters(purifierId: String, filterIds: List<String>) {
-        api.replaceFilters(purifierId, filterIds)
+    /** [replacedOn] is null for today. */
+    suspend fun replaceFilters(purifierId: String, filterIds: List<String>, replacedOn: LocalDate? = null) {
+        api.replaceFilters(purifierId, CreateReplacementRequest(filterIds, replacedOn))
     }
+
+    suspend fun undoReplacement(purifierId: String, replacementId: String) = api.undoReplacement(purifierId, replacementId)
 }

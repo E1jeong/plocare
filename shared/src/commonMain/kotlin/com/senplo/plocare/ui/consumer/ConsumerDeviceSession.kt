@@ -17,6 +17,7 @@ import com.senplo.plocare.ui.settings.ModelCatalogStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import com.senplo.plocare.ui.consumer.filtercare.VisitRequestDraft
@@ -32,8 +33,11 @@ sealed interface DeviceLoadState {
     data class Failed(val message: String) : DeviceLoadState
 }
 
-/** The server's answer when a filter to replace is no longer installed. */
-private const val FILTER_NOT_CURRENT = 409
+/** The server's answer when a filter to replace is no longer installed, or a replacement can no longer be undone. */
+private const val CONFLICT = 409
+private const val NOT_FOUND = 404
+
+internal const val UNDO_TOO_LATE_MESSAGE = "24시간이 지났거나 필터를 다시 교체해서 취소할 수 없어요."
 
 internal const val FILTERS_CHANGED_MESSAGE = "필터 정보가 바뀌어 다시 불러왔어요. 확인한 뒤 다시 기록해 주세요."
 
@@ -97,15 +101,17 @@ class ConsumerDeviceSession(
     }
 
     /**
-     * Records that the user replaced these filters of the selected purifier today; the record cannot be undone.
+     * Records that the user replaced these filters of the selected purifier on [replacedOn], or today when null.
      * Returns a message when nothing was recorded.
      */
-    suspend fun replaceFilters(filterIds: List<String>): String? {
+    suspend fun replaceFilters(filterIds: List<String>, replacedOn: LocalDate? = null): String? {
         val deviceId = selectedDevice().id
+        val knownRecords = selectedDevice().replacementHistory.mapNotNull { it.id }
+        lastReplacement = null
         try {
-            server?.replaceFilters(deviceId, filterIds)
+            server?.replaceFilters(deviceId, filterIds, replacedOn)
         } catch (e: ApiException) {
-            if ((e as? ApiException.Status)?.code != FILTER_NOT_CURRENT) return e.serverFailureMessage()
+            if ((e as? ApiException.Status)?.code != CONFLICT) return e.serverFailureMessage()
             // A chosen filter was already replaced, e.g. on another phone or by a request whose answer was lost.
             refresh()
             return (loadState.value as? DeviceLoadState.Failed)?.message ?: FILTERS_CHANGED_MESSAGE
@@ -116,12 +122,41 @@ class ConsumerDeviceSession(
             repository.recordReplacement(
                 deviceId,
                 filterIds,
-                Clock.System.now().toLocalDateTime(timeZone).date,
+                replacedOn ?: Clock.System.now().toLocalDateTime(timeZone).date,
                 ReplacementSource.SELF,
             )
         }
         if (server != null) refresh()
+        // The history is sorted by the replacement day, so a record of an earlier day is not always the first.
+        lastReplacement = repository.device(deviceId)?.replacementHistory.orEmpty()
+            .filter { it.id != null && it.undoUntil != null && it.id !in knownRecords }
+            .maxByOrNull { it.undoUntil!! }
+            ?.let { deviceId to it.id!! }
         return null
+    }
+
+    /** Purifier and record of the last [replaceFilters]. */
+    private var lastReplacement: Pair<String, String>? = null
+
+    /** Takes the last [replaceFilters] back, also after another purifier was selected; null when the server offers no undo. */
+    fun undoLastReplacement(): (suspend () -> String?)? =
+        lastReplacement?.let { (deviceId, recordId) -> { undoReplacement(deviceId, recordId) } }
+
+    /** Takes a mistaken record back; the earlier filters return. Returns a message when it stays. */
+    suspend fun undoReplacement(deviceId: String, replacementId: String): String? {
+        val failure = try {
+            server?.undoReplacement(deviceId, replacementId)
+            null
+        } catch (e: ApiException) {
+            when ((e as? ApiException.Status)?.code) {
+                // Already undone, e.g. on another phone or by a request whose answer was lost.
+                NOT_FOUND -> null
+                CONFLICT -> UNDO_TOO_LATE_MESSAGE
+                else -> return e.serverFailureMessage()
+            }
+        }
+        refresh()
+        return failure
     }
 
     /** Requests a visit for the selected purifier; on sample data it only leaves a local ticket. */

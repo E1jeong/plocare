@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,9 +40,12 @@ import com.senplo.plocare.domain.filter.DashboardSnapshot
 import com.senplo.plocare.domain.filter.FilterSnapshot
 import com.senplo.plocare.domain.filter.PricingPolicy
 import com.senplo.plocare.domain.filter.SamplePricingPolicy
+import com.senplo.plocare.domain.filter.replacementDateRange
+import com.senplo.plocare.network.serverToday
 import com.senplo.plocare.ui.components.PloCareButton
 import com.senplo.plocare.ui.components.PloCareButtonSize
 import com.senplo.plocare.ui.components.PloCareButtonVariant
+import com.senplo.plocare.ui.components.PloCareToastAction
 import com.senplo.plocare.ui.components.PloCareToastHost
 import com.senplo.plocare.ui.components.rememberToastState
 import com.senplo.plocare.ui.consumer.dashboard.HeaderChip
@@ -49,6 +53,8 @@ import com.senplo.plocare.ui.consumer.dashboard.chipTextStyle
 import com.senplo.plocare.ui.consumer.dashboard.usagePercentLabel
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
+import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
 import plocare.shared.generated.resources.ic_chevron_forward
@@ -63,7 +69,9 @@ fun FilterCareScreen(
     onOpenPurchase: (List<String>) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     /** Records a self-replacement and returns a message when nothing was recorded. */
-    onRecordReplacement: suspend (filterIds: List<String>) -> String? = { null },
+    onRecordReplacement: suspend (filterIds: List<String>, replacedOn: LocalDate?) -> String? = { _, _ -> null },
+    /** Takes the last record back and returns a message when it stays; null when it cannot be undone. */
+    undoLastReplacement: () -> (suspend () -> String?)? = { null },
     pricingPolicy: PricingPolicy = SamplePricingPolicy(),
 ) {
     // A replaced filter has a new ID, so an old target can be gone.
@@ -72,6 +80,7 @@ fun FilterCareScreen(
     }
     var replacementSheetOpen by rememberSaveable { mutableStateOf(false) }
     val toast = rememberToastState()
+    val scope = rememberCoroutineScope()
 
     Box(modifier = Modifier.fillMaxSize()) {
         FilterCareContent(
@@ -91,12 +100,20 @@ fun FilterCareScreen(
     if (replacementSheetOpen) {
         FilterReplacementSheet(
             filters = snapshot.filters,
+            dateRange = { ids -> snapshot.device.replacementDateRange(ids, serverToday()) },
             preselectedFilterIds = targetIds,
             onDismiss = { replacementSheetOpen = false },
             onRecord = onRecordReplacement,
             onRecorded = {
                 replacementSheetOpen = false
-                toast.show("필터 교체를 기록했어요")
+                toast.show(
+                    "필터 교체를 기록했어요",
+                    undoLastReplacement()?.let { undo ->
+                        PloCareToastAction("취소") {
+                            scope.launch { toast.show(undo() ?: "교체 기록을 취소했어요") }
+                        }
+                    },
+                )
             },
         )
     }

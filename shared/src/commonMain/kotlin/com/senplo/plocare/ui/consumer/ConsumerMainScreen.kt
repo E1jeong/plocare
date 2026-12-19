@@ -37,6 +37,7 @@ import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.launch
 import kotlin.time.Instant
+import kotlinx.datetime.LocalDate
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
 import plocare.shared.generated.resources.gnb_dashboard
@@ -58,7 +59,8 @@ fun ConsumerMainScreen(
     onRefreshTelemetry: suspend () -> Unit,
     onRemoveDevice: suspend (String) -> String?,
     onRenameDevice: suspend (id: String, name: String) -> String?,
-    onRecordReplacement: suspend (filterIds: List<String>) -> String?,
+    onRecordReplacement: suspend (filterIds: List<String>, replacedOn: LocalDate?) -> String?,
+    undoLastReplacement: () -> (suspend () -> String?)? = { null },
     loadState: DeviceLoadState = DeviceLoadState.Ready,
     /** Starts the settings wizard for a new purifier; null on sample data. */
     onAddPurifier: PurifierAdder? = null,
@@ -126,8 +128,9 @@ fun ConsumerMainScreen(
                         onBookVisit = onBookVisit,
                         onOpenPurchase = onOpenPurchase,
                         onOpenSettings = onOpenSettings,
-                        onRecordReplacement = { filterIds ->
-                            val failure = onRecordReplacement(filterIds)
+                        undoLastReplacement = undoLastReplacement,
+                        onRecordReplacement = { filterIds, replacedOn ->
+                            val failure = onRecordReplacement(filterIds, replacedOn)
                             // The replaced filters are no longer what the user came here to replace.
                             if (failure == null) onFilterCareTargetIdsChange(emptyList())
                             failure

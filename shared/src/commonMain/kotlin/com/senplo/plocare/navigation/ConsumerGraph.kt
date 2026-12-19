@@ -99,6 +99,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
                 onRemoveDevice = session::removeDevice,
                 onRenameDevice = session::renameDevice,
                 onRecordReplacement = session::replaceFilters,
+                undoLastReplacement = session::undoLastReplacement,
                 loadState = loadState,
                 onAddPurifier = navController.rememberPurifierAdder(session),
                 account = account,
@@ -231,6 +232,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
             visits = session.account.visits?.collectAsState()?.value,
             onRetryVisits = { scope.launch { session.account.loadVisits() } },
             onCancelVisit = session.account::cancelVisit,
+            onUndoReplacement = session::undoReplacement,
             onBack = { navController.popBackStack() },
             onRefresh = {
                 session.refresh()

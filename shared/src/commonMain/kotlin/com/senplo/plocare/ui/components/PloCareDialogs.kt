@@ -5,9 +5,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -23,8 +25,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -36,6 +40,9 @@ import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.delay
 
 private const val TOAST_VISIBLE_MILLIS = 2_000L
+
+/** Time to reach a button in the toast. */
+private const val TOAST_ACTION_VISIBLE_MILLIS = 8_000L
 
 /** Two-button confirmation modal: purifier removal (360:3990), logout (558:2575), and account deletion (558:2584). */
 @Composable
@@ -51,6 +58,8 @@ internal fun PloCareConfirmDialog(
     target: String? = null,
     /** Both buttons wait while the confirmed action runs. */
     busy: Boolean = false,
+    /** Shown between the message and the buttons. */
+    content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
@@ -92,6 +101,7 @@ internal fun PloCareConfirmDialog(
                     textAlign = TextAlign.Center,
                 )
             }
+            content?.invoke(this)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PloCareButton(
                     text = dismissText,
@@ -112,17 +122,24 @@ internal fun PloCareConfirmDialog(
     }
 }
 
+internal class PloCareToastAction(val label: String, val onClick: () -> Unit)
+
 @Stable
 internal class PloCareToastState {
     var text by mutableStateOf<String?>(null)
+        private set
+
+    internal var action by mutableStateOf<PloCareToastAction?>(null)
         private set
 
     // A repeated text still restarts the visible time.
     internal var shownCount by mutableStateOf(0)
         private set
 
-    fun show(text: String) {
+    /** With an [action] the toast stays longer. */
+    fun show(text: String, action: PloCareToastAction? = null) {
         this.text = text
+        this.action = action
         shownCount++
     }
 
@@ -152,12 +169,33 @@ internal fun PloCareToastHost(state: PloCareToastState, modifier: Modifier = Mod
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(text = lastText, style = PloCareTheme.typography.labelMidMedium, color = PloCareColor.White)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = lastText,
+                    style = PloCareTheme.typography.labelMidMedium,
+                    color = PloCareColor.White,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                state.action?.let { action ->
+                    Text(
+                        text = action.label,
+                        style = PloCareTheme.typography.labelMid,
+                        color = PloCareColor.GradientSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(role = Role.Button) {
+                                state.hide()
+                                action.onClick()
+                            }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                    )
+                }
+            }
         }
     }
     LaunchedEffect(state.shownCount) {
         if (state.text != null) {
-            delay(TOAST_VISIBLE_MILLIS)
+            delay(if (state.action == null) TOAST_VISIBLE_MILLIS else TOAST_ACTION_VISIBLE_MILLIS)
             state.hide()
         }
     }

@@ -47,7 +47,9 @@ import com.senplo.plocare.ui.consumer.support.SupportSectionTitle
 import com.senplo.plocare.ui.consumer.valueOrNull
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
+import kotlin.time.Clock
 import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
 
 /** MyPage `예약 • 교체 이력`: each purifier's visit request and every recorded replacement. No Figma frame. */
 @Composable
@@ -61,11 +63,14 @@ internal fun ReplacementHistoryScreen(
     onRetryVisits: () -> Unit = {},
     /** Returns a message when the visit was not cancelled. */
     onCancelVisit: suspend (id: String) -> String? = { null },
+    /** Returns a message when the replacement stays recorded. */
+    onUndoReplacement: suspend (deviceId: String, replacementId: String) -> String? = { _, _ -> null },
 ) {
     val colors = PloCareColor
     val toast = rememberToastState()
     val scope = rememberCoroutineScope()
     var cancelling by remember { mutableStateOf<Visit?>(null) }
+    var undoing by remember { mutableStateOf<Pair<PurifierDevice, FilterReplacementRecord>?>(null) }
     var busy by remember { mutableStateOf(false) }
     val visitList = visits?.valueOrNull.orEmpty()
     LaunchedEffect(Unit) { onRefresh()?.let(toast::show) }
@@ -95,6 +100,7 @@ internal fun ReplacementHistoryScreen(
                         device = device,
                         visits = visitList.filter { it.purifierId == device.id },
                         onCancelVisit = { cancelling = it },
+                        onUndo = { undoing = device to it },
                     )
                 }
                 // The visits of a deleted purifier stay in the user's records.
@@ -134,6 +140,27 @@ internal fun ReplacementHistoryScreen(
             },
         )
     }
+
+    undoing?.let { (device, record) ->
+        PloCareConfirmDialog(
+            title = "교체 기록을 취소할까요?",
+            target = device.replacedFilters(record).joinToString("\n") { "${it.stage}단 ${it.name}" },
+            message = "교체하기 전의 사용량과 설치일로 돌아가요",
+            dismissText = "닫기",
+            confirmText = "기록 취소",
+            busy = busy,
+            onDismiss = { undoing = null },
+            onConfirm = {
+                busy = true
+                scope.launch {
+                    val failure = onUndoReplacement(device.id, record.id.orEmpty())
+                    busy = false
+                    undoing = null
+                    toast.show(failure ?: "교체 기록을 취소했어요")
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -166,7 +193,12 @@ private fun VisitRows(visits: List<Visit>, onCancel: (Visit) -> Unit) {
 }
 
 @Composable
-private fun DeviceHistory(device: PurifierDevice, visits: List<Visit>, onCancelVisit: (Visit) -> Unit) {
+private fun DeviceHistory(
+    device: PurifierDevice,
+    visits: List<Visit>,
+    onCancelVisit: (Visit) -> Unit,
+    onUndo: (FilterReplacementRecord) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SupportSectionTitle(device.nickname, modifier = Modifier.padding(horizontal = 4.dp))
         device.visitTicket?.let { VisitCard(it) }
@@ -175,7 +207,7 @@ private fun DeviceHistory(device: PurifierDevice, visits: List<Visit>, onCancelV
             if (device.replacementHistory.isEmpty()) MutedText("아직 교체 기록이 없어요")
             device.replacementHistory.forEachIndexed { index, record ->
                 if (index > 0) HorizontalDivider(thickness = 1.dp, color = PloCareColor.Black10)
-                ReplacementRow(device, record)
+                ReplacementRow(device, record, onUndo)
             }
         }
     }
@@ -189,7 +221,24 @@ private fun VisitCard(ticket: VisitTicket) {
 }
 
 @Composable
-private fun ReplacementRow(device: PurifierDevice, record: FilterReplacementRecord) {
+private fun ReplacementRow(device: PurifierDevice, record: FilterReplacementRecord, onUndo: (FilterReplacementRecord) -> Unit) {
+    val undoUntil = record.undoUntil?.takeIf { record.canUndo(Clock.System.now()) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ReplacementSummary(device, record)
+        if (undoUntil != null) {
+            PloCareButton(
+                text = "기록 취소",
+                onClick = { onUndo(record) },
+                size = PloCareButtonSize.Small,
+                variant = PloCareButtonVariant.Secondary,
+            )
+            MutedText(undoDeadlineLabel(undoUntil, TimeZone.currentSystemDefault()))
+        }
+    }
+}
+
+@Composable
+private fun ReplacementSummary(device: PurifierDevice, record: FilterReplacementRecord) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     Column(

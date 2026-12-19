@@ -38,10 +38,13 @@ import com.senplo.plocare.ui.components.PloCareButton
 import com.senplo.plocare.ui.components.PloCareButtonVariant
 import com.senplo.plocare.ui.components.PloCareCheckMark
 import com.senplo.plocare.ui.components.PloCareConfirmDialog
+import com.senplo.plocare.ui.components.PloCareMonthCalendar
 import com.senplo.plocare.ui.consumer.dashboard.filterTitle
+import com.senplo.plocare.ui.consumer.mypage.ProfileValueRow
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 
 /**
  * The user picks the filters they replaced, then confirms them by name. A failure stays in the sheet, which shows
@@ -51,10 +54,12 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun FilterReplacementSheet(
     filters: List<FilterSnapshot>,
+    /** Days that the user can choose for these filters. */
+    dateRange: (filterIds: List<String>) -> ClosedRange<LocalDate>,
     preselectedFilterIds: List<String>,
     onDismiss: () -> Unit,
-    /** Returns a message when nothing was recorded. */
-    onRecord: suspend (filterIds: List<String>) -> String?,
+    /** The day is null for today. Returns a message when nothing was recorded. */
+    onRecord: suspend (filterIds: List<String>, replacedOn: LocalDate?) -> String?,
     onRecorded: () -> Unit,
 ) {
     val colors = PloCareColor
@@ -123,23 +128,44 @@ internal fun FilterReplacementSheet(
     }
 
     confirming?.let { targets ->
+        val range = remember(targets) { dateRange(targets.map { it.id }) }
+        var replacedOn by remember(targets) { mutableStateOf(range.endInclusive) }
+        var pickingDate by remember(targets) { mutableStateOf(false) }
         PloCareConfirmDialog(
             title = "이 필터를 교체했나요?",
             target = replacementTargets(targets),
-            message = "오늘 교체한 것으로 기록해요.\n기록한 뒤에는 되돌릴 수 없어요",
+            message = "교체한 날부터의 사용량을 새 필터로 계산해요.\n24시간 안에 취소할 수 있어요",
             confirmText = "기록하기",
             busy = busy,
             onDismiss = { confirming = null },
             onConfirm = {
                 busy = true
                 scope.launch {
-                    failure = onRecord(targets.map { it.id })
+                    failure = onRecord(targets.map { it.id }, replacedOn.takeIf { it != range.endInclusive })
                     busy = false
                     confirming = null
                     if (failure == null) onRecorded()
                 }
             },
-        )
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProfileValueRow(
+                    value = replacementDayLabel(replacedOn, range.endInclusive),
+                    valueColor = colors.TextMain,
+                    action = if (pickingDate) "접기" else "날짜 변경",
+                    actionColor = colors.Primary,
+                    actionStyle = typography.labelMidMedium,
+                    onClickLabel = "교체한 날 변경",
+                    onClick = { if (!busy) pickingDate = !pickingDate },
+                )
+                if (pickingDate) {
+                    PloCareMonthCalendar(selected = replacedOn, range = range) {
+                        replacedOn = it
+                        pickingDate = false
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.senplo.plocare.domain.filter.DashboardSnapshot
+import com.senplo.plocare.network.serverToday
 import com.senplo.plocare.ui.components.PloCareButton
 import com.senplo.plocare.ui.components.PloCareButtonSize
 import com.senplo.plocare.ui.components.PloCareCheckMark
@@ -61,15 +62,12 @@ import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
 import plocare.shared.generated.resources.ic_back
 import plocare.shared.generated.resources.ic_check
 import plocare.shared.generated.resources.ic_chevron_forward
 import plocare.shared.generated.resources.ic_verified_user
-import kotlin.time.Clock
 
 private val WEEKDAY_HEADERS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -94,7 +92,7 @@ internal fun VisitRequestScreen(
     val visitContact = if (savedContact != null || isSample) visitContact(savedContact) else null
     val scope = rememberCoroutineScope()
     val toast = rememberToastState()
-    val today = remember { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
+    val today = remember { serverToday() }
     val calendarDays = remember(today) { visitCalendarDays(today) }
     val initialSelected = remember(preselectedFilterIds, snapshot.filters) {
         preselectedFilterIds.filter { id -> snapshot.filters.any { it.id == id } }

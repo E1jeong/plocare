@@ -167,6 +167,9 @@ data class ReplacedFilterResponse(
 
 @Serializable
 data class ReplacementResponse(
+    val id: String,
+    /** Null when the replacement can no longer be undone. */
+    @SerialName("undo_until") val undoUntil: Long?,
     @SerialName("replaced_on") val replacedOn: LocalDate,
     val source: ApiReplacementSource,
     @SerialName("total_ml") val totalMl: Long,
@@ -174,7 +177,11 @@ data class ReplacementResponse(
 )
 
 @Serializable
-data class CreateReplacementRequest(@SerialName("filter_ids") val filterIds: List<String>)
+data class CreateReplacementRequest(
+    @SerialName("filter_ids") val filterIds: List<String>,
+    /** Today when left out. */
+    @SerialName("replaced_on") val replacedOn: LocalDate? = null,
+)
 
 @Serializable
 data class ContactConsentInput(

@@ -7,6 +7,7 @@ import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
 
 class ReplacementHistoryCopyTest {
     @Test
@@ -20,6 +21,7 @@ class ReplacementHistoryCopyTest {
 
     @Test
     fun visitShowsItsWindowOnlyWhenItHasOne() {
+        assertEquals("12월 20일 09:05까지 취소할 수 있어요", undoDeadlineLabel(Instant.parse("2026-12-20T00:05:30Z"), TimeZone.of("Asia/Seoul")))
         val ticket = VisitTicket(LocalDate(2026, 9, 28), 14, 0, null, listOf("a"))
         assertEquals("9월 28일(월) 14시", visitTicketLabel(ticket))
         assertEquals("9월 28일(월) 14~16시", visitTicketLabel(ticket.copy(windowEndHour = 16)))

@@ -85,8 +85,12 @@ class PloCareApi(
     suspend fun replacements(purifierId: String): List<ReplacementResponse> =
         authorized(HttpMethod.Get, "/v1/purifiers/$purifierId/replacements").read()
 
-    suspend fun replaceFilters(purifierId: String, filterIds: List<String>): PurifierResponse =
-        authorized(HttpMethod.Post, "/v1/purifiers/$purifierId/replacements", CreateReplacementRequest(filterIds)).read()
+    suspend fun replaceFilters(purifierId: String, request: CreateReplacementRequest): PurifierResponse =
+        authorized(HttpMethod.Post, "/v1/purifiers/$purifierId/replacements", request).read()
+
+    suspend fun undoReplacement(purifierId: String, replacementId: String) {
+        authorized(HttpMethod.Delete, "/v1/purifiers/$purifierId/replacements/$replacementId")
+    }
 
     suspend fun contact(): ContactResponse = authorized(HttpMethod.Get, "/v1/account/contact").read()
 

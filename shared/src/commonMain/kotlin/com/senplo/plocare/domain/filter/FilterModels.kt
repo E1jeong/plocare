@@ -108,7 +108,18 @@ data class FilterReplacementRecord(
     val cumulativeL: Double,
     /** Set by server records; local records look [filterIds] up instead. */
     val filters: List<ReplacedFilter> = emptyList(),
-)
+    /** Server ID; null for a local record, which cannot be undone. */
+    val id: String? = null,
+    val undoUntil: Instant? = null,
+) {
+    fun canUndo(now: Instant): Boolean = id != null && undoUntil != null && now < undoUntil
+}
+
+/** Days on which the user can have replaced all of these filters: from the latest install day to [today]. */
+fun PurifierDevice.replacementDateRange(filterIds: Collection<String>, today: LocalDate): ClosedRange<LocalDate> {
+    val latestInstall = filters.filter { it.id in filterIds }.maxOfOrNull { it.installedOrReplacedOn ?: installedOn } ?: today
+    return minOf(latestInstall, today)..today
+}
 
 data class PurifierDevice(
     val id: String,

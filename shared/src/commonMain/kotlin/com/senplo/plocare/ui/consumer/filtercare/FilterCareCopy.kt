@@ -25,7 +25,7 @@ internal fun replacementBadge(filter: FilterSnapshot): String =
 internal fun filterChoiceUsage(filter: FilterSnapshot): String =
     "${usagePercentLabel(filter)} 사용 • ${replacementBadge(filter)}"
 
-/** The record cannot be undone, so the confirmation names every filter in it. */
+/** The confirmation names every filter that the record will contain. */
 internal fun replacementTargets(filters: List<FilterSnapshot>): String =
     filters.sortedBy { it.stage }.joinToString("\n") { filterTitle(it) }
 
@@ -61,3 +61,13 @@ internal fun usageFraction(filter: FilterSnapshot): Float =
     (filter.exhaustionPercent / 100.0).toFloat().coerceIn(0f, 1f)
 
 internal fun wonFrom(amountKrw: Int): String = "${formatIntWithComma(amountKrw)}원~"
+
+/** `오늘 (12월 19일)`, or only the date of an earlier day. */
+internal fun replacementDayLabel(day: LocalDate, today: LocalDate): String {
+    val date = formatKoreanMonthDay(day)
+    return when {
+        day == today -> "오늘 ($date)"
+        day.year != today.year -> "${day.year}년 $date"
+        else -> date
+    }
+}

@@ -12,6 +12,8 @@ import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.domain.filter.PurifierModelCatalogEntry
 import com.senplo.plocare.domain.filter.ReplacedFilter
 import com.senplo.plocare.domain.filter.ReplacementSource
+import kotlin.time.Clock
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.UtcOffset
 import kotlinx.datetime.asTimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -20,6 +22,9 @@ import kotlin.time.Instant
 
 /** The server's calendar days are days in Korea; a fixed offset needs no time zone database on the Web. */
 private val serverTimeZone = UtcOffset(hours = 9).asTimeZone()
+
+/** The calendar day by which the server checks dates. */
+fun serverToday(now: Instant = Clock.System.now()): LocalDate = now.toLocalDateTime(serverTimeZone).date
 
 private const val ML_PER_LITER = 1_000.0
 
@@ -68,6 +73,8 @@ private fun ReplacementResponse.toRecord() = FilterReplacementRecord(
         ApiReplacementSource.PARTNER -> ReplacementSource.PARTNER
     },
     cumulativeL = totalMl / ML_PER_LITER,
+    id = id,
+    undoUntil = undoUntil?.let(Instant::fromEpochSeconds),
 )
 
 fun CatalogModelResponse.toDomain() = PurifierModelCatalogEntry(
