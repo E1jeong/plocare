@@ -40,10 +40,7 @@ fun buildWaterReportChart(device: PurifierDevice): WaterReportChart {
 
 fun buildWaterReportHistory(device: PurifierDevice): List<WaterReportHistoryItem> =
     device.replacementHistory.map { record ->
-        val filters = record.filters.ifEmpty {
-            record.filterIds.mapNotNull { id -> device.filters.find { it.id == id } }
-                .map { ReplacedFilter(it.stage, it.name, it.filterType) }
-        }
+        val filters = device.replacedFilters(record)
         val title = when (filters.size) {
             0 -> "필터 교체"
             1 -> filters.single().let { "${it.stage}단 ${it.name}" }
@@ -53,12 +50,21 @@ fun buildWaterReportHistory(device: PurifierDevice): List<WaterReportHistoryItem
             dateLabel = formatWaterReportDate(record.replacedOn),
             title = title,
             filterType = filters.firstOrNull()?.filterType ?: FilterType.UNSPECIFIED,
-            sourceLabel = when (record.source) {
-                ReplacementSource.SELF -> "직접 교체"
-                ReplacementSource.PARTNER -> "방문 케어"
-            },
+            sourceLabel = replacementSourceLabel(record.source),
         )
     }
+
+/** The filters of one of this purifier's records: a server record carries them, a local one points to current filters. */
+fun PurifierDevice.replacedFilters(record: FilterReplacementRecord): List<ReplacedFilter> =
+    record.filters.ifEmpty {
+        record.filterIds.mapNotNull { id -> filters.find { it.id == id } }
+            .map { ReplacedFilter(it.stage, it.name, it.filterType) }
+    }
+
+fun replacementSourceLabel(source: ReplacementSource): String = when (source) {
+    ReplacementSource.SELF -> "직접 교체"
+    ReplacementSource.PARTNER -> "방문 케어"
+}
 
 fun formatWaterReportDecimal(value: Double): String {
     val tenths = if (value >= 0.0) {

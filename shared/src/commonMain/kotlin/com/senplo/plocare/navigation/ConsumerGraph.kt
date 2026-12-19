@@ -23,6 +23,7 @@ import com.senplo.plocare.network.PurifierServer
 import com.senplo.plocare.network.serverFailureMessage
 import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
 import com.senplo.plocare.ui.consumer.ConsumerMainScreen
+import com.senplo.plocare.ui.consumer.DeviceLoadState
 import com.senplo.plocare.ui.consumer.filtercare.FilterPurchaseScreen
 import com.senplo.plocare.ui.consumer.filtercare.VisitRequestScreen
 import com.senplo.plocare.ui.consumer.filtercare.decodeVisitFilterIds
@@ -31,6 +32,7 @@ import com.senplo.plocare.ui.consumer.mypage.ContactAddressDraft
 import com.senplo.plocare.ui.consumer.mypage.ContactAddressScreen
 import com.senplo.plocare.ui.consumer.mypage.ContactConsent
 import com.senplo.plocare.ui.consumer.mypage.ProfileEditScreen
+import com.senplo.plocare.ui.consumer.mypage.ReplacementHistoryScreen
 import com.senplo.plocare.ui.consumer.support.FaqScreen
 import com.senplo.plocare.ui.consumer.support.InquiryScreen
 import com.senplo.plocare.ui.consumer.support.MyInquiriesScreen
@@ -116,6 +118,9 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
                 onOpenContactAddress = {
                     navController.navigate(Route.ContactAddress) { launchSingleTop = true }
                 },
+                onOpenHistory = {
+                    navController.navigate(Route.ReplacementHistory) { launchSingleTop = true }
+                },
                 onOpenFaq = { navController.navigate(Route.Faq) { launchSingleTop = true } },
                 onOpenInquiry = { navController.navigate(Route.Inquiry) { launchSingleTop = true } },
             )
@@ -164,6 +169,19 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
                         ContactConsent.PARTNER_SHARING -> TermsDocument.PARTNER_CONSENT
                     },
                 )
+            },
+        )
+    }
+
+    composable<Route.ReplacementHistory> { entry ->
+        val session = navController.rememberConsumerSession(entry, api)
+        val devices by session.devices.collectAsState()
+        ReplacementHistoryScreen(
+            devices = devices,
+            onBack = { navController.popBackStack() },
+            onRefresh = {
+                session.refresh()
+                (session.loadState.value as? DeviceLoadState.Failed)?.message
             },
         )
     }

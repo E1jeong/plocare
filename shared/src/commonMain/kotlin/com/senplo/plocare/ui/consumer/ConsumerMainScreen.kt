@@ -67,6 +67,7 @@ fun ConsumerMainScreen(
     onOpenDeviceSettings: (deviceId: String) -> Unit = {},
     onOpenProfile: () -> Unit = {},
     onOpenContactAddress: () -> Unit = {},
+    onOpenHistory: () -> Unit = {},
     onOpenFaq: () -> Unit = {},
     onOpenInquiry: () -> Unit = {},
 ) {
@@ -140,6 +141,7 @@ fun ConsumerMainScreen(
                     onOpenProfile = onOpenProfile,
                     onOpenContactAddress = onOpenContactAddress,
                     onBookVisit = { onBookVisit(emptyList()) },
+                    onOpenHistory = onOpenHistory,
                     onOpenFaq = onOpenFaq,
                     onOpenInquiry = onOpenInquiry,
                     onAddPurifier = onAddPurifier,

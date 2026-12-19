@@ -60,6 +60,7 @@ fun MyPageScreen(
     onOpenProfile: () -> Unit = {},
     onOpenContactAddress: () -> Unit = {},
     onBookVisit: () -> Unit = {},
+    onOpenHistory: () -> Unit = {},
     onOpenFaq: () -> Unit = {},
     onOpenInquiry: () -> Unit = {},
     onAddPurifier: ((nickname: String) -> Unit)? = null,
@@ -152,7 +153,7 @@ fun MyPageScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 SectionTitle("이용 • 설정")
-                SettingsCard(onOpenFaq = onOpenFaq, onOpenInquiry = onOpenInquiry)
+                SettingsCard(onOpenHistory = onOpenHistory, onOpenFaq = onOpenFaq, onOpenInquiry = onOpenInquiry)
             }
         }
     }
@@ -404,10 +405,11 @@ private fun NavigationRow(title: String, subtitle: String, onClick: () -> Unit) 
     }
 }
 
-// Settings list (79:3664). Subscription and history destinations do not exist yet and the
-// replacement alert toggle is local state only.
+// Settings list (79:3664). The subscription destination does not exist yet and the replacement alert toggle is
+// local state only. The draft's history subtitle also names purchases, which the app does not have.
 @Composable
 private fun SettingsCard(
+    onOpenHistory: () -> Unit,
     onOpenFaq: () -> Unit,
     onOpenInquiry: () -> Unit,
 ) {
@@ -415,7 +417,7 @@ private fun SettingsCard(
     ListCard {
         NavigationRow(title = "구독 • 결제 관리", subtitle = "결제 수단 • 구독 해지", onClick = {})
         ListDivider()
-        NavigationRow(title = "예약 • 교체 이력", subtitle = "방문 예약 • 필터 구매 내역", onClick = {})
+        NavigationRow(title = "예약 • 교체 이력", subtitle = "방문 예약 • 필터 교체 기록", onClick = onOpenHistory)
         ListDivider()
         Row(
             modifier = Modifier.fillMaxWidth(),

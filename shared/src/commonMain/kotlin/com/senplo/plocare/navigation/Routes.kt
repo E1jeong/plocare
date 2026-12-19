@@ -34,6 +34,9 @@ sealed interface Route {
     @Serializable
     data object ContactAddress : Route
 
+    @Serializable
+    data object ReplacementHistory : Route
+
     /** [document] is a `TermsDocument` name. */
     @Serializable
     data class Terms(
