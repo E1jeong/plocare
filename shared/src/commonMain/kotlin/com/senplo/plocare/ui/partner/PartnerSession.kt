@@ -6,13 +6,15 @@ import com.senplo.plocare.domain.filter.FilterType
 import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.domain.filter.PurifierRepository
 import com.senplo.plocare.domain.filter.ReplacementSource
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import kotlin.time.Clock
-import kotlin.time.Instant
 
 internal class PartnerSession(
     savedStateHandle: SavedStateHandle,
@@ -29,6 +31,12 @@ internal class PartnerSession(
     private val _requests = MutableStateFlow(partnerVisitRequests(now.toLocalDateTime(timeZone).date))
     val requests: StateFlow<List<PartnerVisitRequest>> = _requests.asStateFlow()
 
+    private val _profile = MutableStateFlow(PartnerProfile())
+    val profile: StateFlow<PartnerProfile> = _profile.asStateFlow()
+
+    private val _daysOff = MutableStateFlow(sampleDaysOff(now.toLocalDateTime(timeZone).date))
+    val daysOff: StateFlow<List<LocalDate>> = _daysOff.asStateFlow()
+
     private val _workReports = MutableStateFlow<Map<String, WorkInformationDraft>>(emptyMap())
     val workReports: StateFlow<Map<String, WorkInformationDraft>> = _workReports.asStateFlow()
 
@@ -42,6 +50,30 @@ internal class PartnerSession(
 
     private val _stockLog = MutableStateFlow(sampleStockLog(now, timeZone))
     val stockLog: StateFlow<List<StockLogEntry>> = _stockLog.asStateFlow()
+
+    fun saveProfile(profile: PartnerProfile) {
+        _profile.value = profile
+    }
+
+    fun saveDaysOff(days: List<LocalDate>) {
+        _daysOff.value = days.sorted()
+    }
+
+    /** The time agreed by phone replaces the visit's planned time. */
+    fun confirmArrival(customerId: String, time: LocalTime) {
+        _visits.value = _visits.value.map { visit ->
+            if (visit.customerId == customerId && !visit.completed) {
+                visit.copy(time = arrivalClock(time), arrivalConfirmed = true)
+            } else {
+                visit
+            }
+        }
+    }
+
+    /** The request stays pending until the customer accepts, and one of the customer's dates can still be confirmed. */
+    fun proposeDate(requestId: String, proposal: VisitProposal) {
+        _requests.value = _requests.value.map { if (it.id == requestId) it.copy(proposal = proposal) else it }
+    }
 
     /** `−` / `+` on a stock line; manual edits are logged as `직접 수정 ±N` by the technician. */
     fun adjustStock(itemId: String, delta: Int) {
@@ -76,7 +108,7 @@ internal class PartnerSession(
         } else {
             listOf(
                 StockLogEntry(
-                    timeLabel = stockLogTime(Clock.System.now(), timeZone),
+                    at = Clock.System.now().toLocalDateTime(timeZone),
                     text = manualEditLabel(merged),
                     source = "기사 입력",
                     itemId = itemId,
@@ -152,7 +184,7 @@ internal class PartnerSession(
         _workReports.value = _workReports.value + (customerId to draft)
         val used = device.filters.filter { it.id in filterIds }.groupingBy { it.filterType }.eachCount()
         used.forEach { (type, count) -> consumeStock(type, count) }
-        val time = stockLogTime(Clock.System.now(), timeZone)
+        val time = Clock.System.now().toLocalDateTime(timeZone)
         _stockLog.value = used.map { (type, count) ->
             StockLogEntry(time, "${type.label} $count 사용", "${current.customerId} ${current.maskedName}")
         } + _stockLog.value

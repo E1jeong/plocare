@@ -22,7 +22,7 @@ class PartnerInventorySessionTest {
     fun startsWithTheFigmaSampleQuantities() {
         val session = session()
         assertEquals(listOf(3, 1, 2, 0), defaultStockTypes.map { session.quantity(it) })
-        assertEquals(3, session.stockLog.value.size)
+        assertEquals(6, session.stockLog.value.size)
     }
 
     @Test

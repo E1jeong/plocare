@@ -53,6 +53,18 @@ sealed interface Route {
     data object PartnerMain : Route
 
     @Serializable
+    data object PartnerProfileEdit : Route
+
+    @Serializable
+    data object PartnerCenter : Route
+
+    @Serializable
+    data object PartnerSettlement : Route
+
+    @Serializable
+    data object StockLog : Route
+
+    @Serializable
     data class CustomerWorkspace(
         val customerId: String,
     ) : Route

@@ -11,6 +11,7 @@ import com.senplo.plocare.ui.components.PloCareBottomBar
 import com.senplo.plocare.ui.components.PloCareBottomBarItem
 import com.senplo.plocare.ui.theme.PloCareColor
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
 import plocare.shared.generated.resources.gnb_inventory
@@ -34,6 +35,16 @@ internal fun PartnerMainScreen(
     onMoveVisit: (customerId: String, offset: Int) -> Unit = { _, _ -> },
     onConfirmRequest: (requestId: String, optionIndex: Int) -> Boolean = { _, _ -> false },
     onOpenInquiry: () -> Unit = {},
+    profile: PartnerProfile = PartnerProfile(),
+    daysOff: List<LocalDate> = emptyList(),
+    onSaveDaysOff: (List<LocalDate>) -> Unit = {},
+    onConfirmArrival: (customerId: String, time: LocalTime) -> Unit = { _, _ -> },
+    onProposeDate: (requestId: String, proposal: VisitProposal) -> Unit = { _, _ -> },
+    onOpenStockLog: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
+    onOpenCenter: () -> Unit = {},
+    onOpenSettlement: () -> Unit = {},
+    onLogout: () -> Unit = {},
 ) {
     // Figma GNB/partner (126:1033)
     val tabItems = PartnerTab.entries.map { tab ->
@@ -60,6 +71,7 @@ internal fun PartnerMainScreen(
                     visitViews = visitViews,
                     stock = stock,
                     today = today,
+                    partnerName = profile.name,
                     onReorderVisits = { onTabChange(PartnerTab.VISITS) },
                 )
                 PartnerTab.VISITS -> VisitManagementTab(
@@ -68,6 +80,9 @@ internal fun PartnerMainScreen(
                     onOpenCustomer = onOpenCustomer,
                     onMoveVisit = onMoveVisit,
                     onConfirmRequest = onConfirmRequest,
+                    daysOff = daysOff,
+                    onConfirmArrival = onConfirmArrival,
+                    onProposeDate = onProposeDate,
                 )
                 PartnerTab.INVENTORY -> InventoryTab(
                     visitViews = visitViews,
@@ -76,8 +91,19 @@ internal fun PartnerMainScreen(
                     onAdjustStock = onAdjustStock,
                     onSetStock = onSetStock,
                     onAddStock = onAddStock,
+                    onOpenStockLog = onOpenStockLog,
                 )
-                PartnerTab.MY -> PartnerMyPageTab(today = today, onOpenInquiry = onOpenInquiry)
+                PartnerTab.MY -> PartnerMyPageTab(
+                    today = today,
+                    profile = profile,
+                    daysOff = daysOff,
+                    onSaveDaysOff = onSaveDaysOff,
+                    onOpenProfile = onOpenProfile,
+                    onOpenSettlement = onOpenSettlement,
+                    onOpenCenter = onOpenCenter,
+                    onOpenInquiry = onOpenInquiry,
+                    onLogout = onLogout,
+                )
             }
         }
     }

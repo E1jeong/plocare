@@ -14,9 +14,13 @@ import com.senplo.plocare.domain.filter.DashboardFixtures
 import com.senplo.plocare.domain.filter.DashboardSnapshot
 import com.senplo.plocare.domain.filter.buildDashboardSnapshot
 import com.senplo.plocare.ui.partner.CustomerWorkspaceScreen
+import com.senplo.plocare.ui.partner.PartnerCenterScreen
 import com.senplo.plocare.ui.partner.PartnerMainScreen
+import com.senplo.plocare.ui.partner.PartnerProfileEditScreen
 import com.senplo.plocare.ui.partner.PartnerSession
+import com.senplo.plocare.ui.partner.PartnerSettlementScreen
 import com.senplo.plocare.ui.partner.SensorDiagnosticsScreen
+import com.senplo.plocare.ui.partner.StockLogScreen
 import com.senplo.plocare.ui.partner.WorkInformationScreen
 import com.senplo.plocare.ui.partner.findPartnerVisit
 import com.senplo.plocare.ui.partner.partnerVisitViews
@@ -40,6 +44,8 @@ fun NavGraphBuilder.partnerGraph(navController: NavHostController) {
         val stock by session.stock.collectAsState()
         val stockLog by session.stockLog.collectAsState()
         val now by session.now.collectAsState()
+        val profile by session.profile.collectAsState()
+        val daysOff by session.daysOff.collectAsState()
         val visitViews = remember(visits, devices, now) {
             partnerVisitViews(visits, devices, now, session.timeZone)
         }
@@ -64,6 +70,65 @@ fun NavGraphBuilder.partnerGraph(navController: NavHostController) {
                 },
                 // Partners share the consumer 1:1 inquiry screen until a partner channel exists.
                 onOpenInquiry = { navController.navigate(Route.Inquiry) { launchSingleTop = true } },
+                profile = profile,
+                daysOff = daysOff,
+                onSaveDaysOff = session::saveDaysOff,
+                onConfirmArrival = session::confirmArrival,
+                onProposeDate = session::proposeDate,
+                onOpenStockLog = { navController.navigate(Route.StockLog) { launchSingleTop = true } },
+                onOpenProfile = { navController.navigate(Route.PartnerProfileEdit) { launchSingleTop = true } },
+                onOpenCenter = { navController.navigate(Route.PartnerCenter) { launchSingleTop = true } },
+                onOpenSettlement = { navController.navigate(Route.PartnerSettlement) { launchSingleTop = true } },
+                // The sample partner has no server session to end.
+                onLogout = { navController.leaveForLogin() },
+            )
+        }
+    }
+
+    composable<Route.PartnerProfileEdit> {
+        val session = partnerSession(navController.getBackStackEntry<Route.PartnerMain>())
+        val profile by session.profile.collectAsState()
+        PloCareTheme(audience = AppAudience.PARTNER) {
+            PartnerProfileEditScreen(
+                profile = profile,
+                onBack = { navController.popBackStack() },
+                onSave = {
+                    session.saveProfile(it)
+                    navController.popBackStack()
+                },
+            )
+        }
+    }
+
+    composable<Route.PartnerCenter> {
+        PloCareTheme(audience = AppAudience.PARTNER) {
+            PartnerCenterScreen(
+                onBack = { navController.popBackStack() },
+                onOpenInquiry = { navController.navigate(Route.Inquiry) { launchSingleTop = true } },
+            )
+        }
+    }
+
+    composable<Route.PartnerSettlement> {
+        val session = partnerSession(navController.getBackStackEntry<Route.PartnerMain>())
+        val now by session.now.collectAsState()
+        PloCareTheme(audience = AppAudience.PARTNER) {
+            PartnerSettlementScreen(
+                today = remember(now) { now.toLocalDateTime(session.timeZone).date },
+                onBack = { navController.popBackStack() },
+            )
+        }
+    }
+
+    composable<Route.StockLog> {
+        val session = partnerSession(navController.getBackStackEntry<Route.PartnerMain>())
+        val now by session.now.collectAsState()
+        val log by session.stockLog.collectAsState()
+        PloCareTheme(audience = AppAudience.PARTNER) {
+            StockLogScreen(
+                today = remember(now) { now.toLocalDateTime(session.timeZone).date },
+                log = log,
+                onBack = { navController.popBackStack() },
             )
         }
     }

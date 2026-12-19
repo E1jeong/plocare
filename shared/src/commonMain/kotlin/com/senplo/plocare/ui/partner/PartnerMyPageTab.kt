@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.senplo.plocare.ui.components.PloCareConfirmDialog
 import com.senplo.plocare.ui.components.PloCareToggle
 import com.senplo.plocare.ui.consumer.dashboard.formatKoreanMonthDay
 import com.senplo.plocare.ui.consumer.dashboard.formatKoreanWeekday
@@ -58,7 +61,19 @@ import plocare.shared.generated.resources.ic_person_edit
 // Profile, monthly figures, and the settings rows show the Figma sample until partner accounts,
 // assignment rules, and their destinations exist; the toggles are local state only.
 @Composable
-internal fun PartnerMyPageTab(today: LocalDate, onOpenInquiry: () -> Unit = {}) {
+internal fun PartnerMyPageTab(
+    today: LocalDate,
+    profile: PartnerProfile,
+    daysOff: List<LocalDate>,
+    onSaveDaysOff: (List<LocalDate>) -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenSettlement: () -> Unit,
+    onOpenCenter: () -> Unit,
+    onOpenInquiry: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    var dayOffSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var logoutOpen by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -92,8 +107,8 @@ internal fun PartnerMyPageTab(today: LocalDate, onOpenInquiry: () -> Unit = {}) 
                 modifier = Modifier.padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ProfileCard()
-                DutyCard(today)
+                ProfileCard(profile, onOpenProfile)
+                DutyCard(daysOff, onAddDayOff = { dayOffSheetOpen = true })
             }
             MonthSection(today)
             // 148:3541
@@ -102,9 +117,38 @@ internal fun PartnerMyPageTab(today: LocalDate, onOpenInquiry: () -> Unit = {}) 
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 PartnerSectionHeading("이용 • 설정")
-                SettingsCard(onOpenInquiry = onOpenInquiry)
+                SettingsCard(
+                    onOpenSettlement = onOpenSettlement,
+                    onOpenCenter = onOpenCenter,
+                    onOpenInquiry = onOpenInquiry,
+                    onLogout = { logoutOpen = true },
+                )
             }
         }
+    }
+    if (dayOffSheetOpen) {
+        DayOffSheet(
+            today = today,
+            daysOff = daysOff,
+            onDismiss = { dayOffSheetOpen = false },
+            onConfirm = {
+                onSaveDaysOff(it)
+                dayOffSheetOpen = false
+            },
+        )
+    }
+    if (logoutOpen) {
+        // Same modal as the consumer logout (558:2575).
+        PloCareConfirmDialog(
+            title = "로그아웃할까요?",
+            message = "다시 로그인하면 방문과 재고를\n이어서 관리할 수 있어요",
+            confirmText = "로그아웃",
+            onDismiss = { logoutOpen = false },
+            onConfirm = {
+                logoutOpen = false
+                onLogout()
+            },
+        )
     }
 }
 
@@ -125,7 +169,7 @@ private fun WhiteCard(
 
 // Profile card (148:3490)
 @Composable
-private fun ProfileCard() {
+private fun ProfileCard(profile: PartnerProfile, onEdit: () -> Unit) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     WhiteCard {
@@ -140,7 +184,7 @@ private fun ProfileCard() {
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "김",
+                    text = profile.initial,
                     style = typography.titleMid.copy(fontWeight = FontWeight.Bold),
                     color = colors.Primary,
                     textAlign = TextAlign.Center,
@@ -148,26 +192,26 @@ private fun ProfileCard() {
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "김파트너 기사님",
+                    text = profile.title,
                     style = typography.bodyLarge,
                     color = colors.TextMain,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "OO센터 소속 • 성동구 / 광진구",
+                    text = "$PARTNER_SAMPLE_CENTER 소속 • $PARTNER_SAMPLE_REGIONS",
                     style = typography.labelMidMedium,
                     color = colors.Black50Muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            // person_edit (148:3498): profile editing has no destination yet.
+            // person_edit (148:3498)
             Box(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = {}),
+                    .clickable(role = Role.Button, onClick = onEdit),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -181,9 +225,10 @@ private fun ProfileCard() {
 }
 
 // Duty and days-off card (148:3509). Figma draws the toggle off beside `오늘 근무중`; the sample starts on duty
-// so the label holds. `추가` has no Figma destination yet.
+// so the label holds.
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DutyCard(today: LocalDate) {
+private fun DutyCard(daysOff: List<LocalDate>, onAddDayOff: () -> Unit) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     var onDuty by rememberSaveable { mutableStateOf(true) }
@@ -210,12 +255,12 @@ private fun DutyCard(today: LocalDate) {
         // 148:3677
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text = "휴무일", style = typography.labelMidMedium, color = colors.TextMain)
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                sampleDaysOff(today).forEach { day -> DayOffChip(dayOffLabel(day)) }
-                AddDayOffButton()
+                daysOff.forEach { day -> DayOffChip(dayOffLabel(day)) }
+                AddDayOffButton(onAddDayOff)
             }
         }
     }
@@ -236,7 +281,7 @@ private fun DayOffChip(label: String) {
 
 // 148:3663: `#29B8E9` 10% fill, 18dp add glyph, padding 8 / 12.
 @Composable
-private fun AddDayOffButton() {
+private fun AddDayOffButton(onClick: () -> Unit) {
     val colors = PloCareColor
     val shape = RoundedCornerShape(8.dp)
     Box(modifier = Modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
@@ -245,7 +290,7 @@ private fun AddDayOffButton() {
                 .height(36.dp)
                 .clip(shape)
                 .background(colors.GradientMain.copy(alpha = 0.1f), shape)
-                .clickable(role = Role.Button, onClick = {})
+                .clickable(role = Role.Button, onClick = onClick)
                 .padding(start = 8.dp, end = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -261,7 +306,7 @@ private fun AddDayOffButton() {
     }
 }
 
-// This month (148:3697). The period follows today's month; the figures are the Figma sample.
+// This month (148:3697). The period follows today's month; the figures are the sample of 작업 • 정산 내역.
 @Composable
 private fun MonthSection(today: LocalDate) {
     Column(
@@ -283,15 +328,15 @@ private fun MonthSection(today: LocalDate) {
                 .padding(horizontal = 8.dp, vertical = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            MonthMetric("방문 완료", "42건", Modifier.weight(1f))
-            MonthMetric("필터 교체", "97개", Modifier.weight(1f))
-            MonthMetric("확정 지연", "1건", Modifier.weight(1f))
+            PartnerMonthMetric("방문 완료", "${samplePartnerMonth.visits}건", Modifier.weight(1f))
+            PartnerMonthMetric("필터 교체", "${samplePartnerMonth.filters}개", Modifier.weight(1f))
+            PartnerMonthMetric("확정 지연", "${samplePartnerMonth.delayed}건", Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun MonthMetric(label: String, value: String, modifier: Modifier = Modifier) {
+internal fun PartnerMonthMetric(label: String, value: String, modifier: Modifier = Modifier) {
     val typography = PloCareTheme.typography
     Column(
         modifier = modifier,
@@ -309,9 +354,14 @@ private fun MonthMetric(label: String, value: String, modifier: Modifier = Modif
 }
 
 // Settings list (148:3544). `1:1 문의 • 약관` opens the shared consumer inquiry screen (user decision
-// 2026-12-14); the other rows have no destination yet, and the alert toggle is local state only.
+// 2026-12-14); the alert toggle is local state only.
 @Composable
-private fun SettingsCard(onOpenInquiry: () -> Unit) {
+private fun SettingsCard(
+    onOpenSettlement: () -> Unit,
+    onOpenCenter: () -> Unit,
+    onOpenInquiry: () -> Unit,
+    onLogout: () -> Unit,
+) {
     var alerts by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = Modifier
@@ -320,7 +370,7 @@ private fun SettingsCard(onOpenInquiry: () -> Unit) {
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        NavigationRow(title = "작업 • 정산 내역", subtitle = "방문별 작업 기록 • 월별 정산")
+        NavigationRow(title = "작업 • 정산 내역", subtitle = "방문별 작업 기록 • 월별 정산", onClick = onOpenSettlement)
         ListDivider()
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -335,11 +385,11 @@ private fun SettingsCard(onOpenInquiry: () -> Unit) {
             )
         }
         ListDivider()
-        NavigationRow(title = "센터 문의 • 공지", subtitle = "소속 센터에 연락 • 운영 공지")
+        NavigationRow(title = "센터 문의 • 공지", subtitle = "소속 센터에 연락 • 운영 공지", onClick = onOpenCenter)
         ListDivider()
         NavigationRow(title = "1:1 문의 • 약관", subtitle = "전화 대신 문의 → 답변 또는 담당자 전화(안심번호)", onClick = onOpenInquiry)
         ListDivider()
-        NavigationRow(title = "로그아웃", subtitle = null)
+        NavigationRow(title = "로그아웃", subtitle = null, onClick = onLogout)
     }
 }
 
@@ -366,7 +416,7 @@ private fun RowTexts(title: String, subtitle: String?, modifier: Modifier = Modi
 
 /** List row (148:3545): title, optional subtitle, and a trailing 24dp chevron. */
 @Composable
-private fun NavigationRow(title: String, subtitle: String?, onClick: () -> Unit = {}) {
+private fun NavigationRow(title: String, subtitle: String?, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

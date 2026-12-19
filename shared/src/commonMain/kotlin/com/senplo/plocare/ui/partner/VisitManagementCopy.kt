@@ -4,6 +4,7 @@ import com.senplo.plocare.domain.filter.FilterType
 import com.senplo.plocare.ui.consumer.dashboard.formatKoreanMonthDay
 import com.senplo.plocare.ui.consumer.dashboard.formatKoreanWeekday
 import kotlin.math.roundToInt
+import kotlinx.datetime.LocalTime
 
 /** Figma `김*정• C-1024`, with the bullet spacing normalized. */
 internal fun visitTitle(maskedName: String, customerId: String): String = "$maskedName • $customerId"
@@ -34,9 +35,12 @@ internal fun maxExhaustionLabel(view: PartnerVisitView): String {
     return "최고 소진율 ${householdMaxExhaustionPercent(snapshot).roundToInt()}%"
 }
 
-/** Figma 127:1296: `약 12분 • 고객 희망 오전 → 통화 후 도착 시간 입력`. */
-internal fun arrivalGuide(visit: PartnerVisitFixture): String =
+/** Figma 127:1296: `약 12분 • 고객 희망 오전 → 통화 후 도착 시간 입력`; then the confirmed arrival time. */
+internal fun arrivalGuide(visit: PartnerVisitFixture): String = if (visit.arrivalConfirmed) {
+    "약 ${visit.travelMinutes}분 • ${arrivalTimeLabel(LocalTime.parse(visit.time))} 도착 예정"
+} else {
     "약 ${visit.travelMinutes}분 • 고객 희망 ${visit.preferredPeriod} → 통화 후 도착 시간 입력"
+}
 
 /** Figma 126:1254 two-line safe-number text. */
 internal fun safeNumberLines(visit: PartnerVisitFixture): String =

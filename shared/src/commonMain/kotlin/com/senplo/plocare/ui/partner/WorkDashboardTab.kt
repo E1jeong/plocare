@@ -35,8 +35,7 @@ import plocare.shared.generated.resources.ic_distance
 import plocare.shared.generated.resources.ic_error
 import plocare.shared.generated.resources.ic_schedule
 
-// Sample partner profile until partner accounts exist (NV-07).
-private const val PARTNER_SAMPLE_NAME = "김파트너"
+// Sample region until partner accounts exist (NV-07).
 private const val PARTNER_SAMPLE_REGION = "서울 성동구/광진구"
 
 // Figma 16 파트너 업무 홈 (129:2285)
@@ -45,6 +44,7 @@ internal fun WorkDashboardTab(
     visitViews: List<PartnerVisitView>,
     stock: List<StockItem>,
     today: LocalDate,
+    partnerName: String,
     onReorderVisits: () -> Unit,
 ) {
     val summary = workSummary(visitViews)
@@ -58,7 +58,7 @@ internal fun WorkDashboardTab(
             .background(PloCareColor.White)
             .verticalScroll(rememberScrollState()),
     ) {
-        WorkHeader()
+        WorkHeader(partnerName)
         SummarySection(summary, workDurationLabel(required.values.sum() * MINUTES_PER_FILTER))
         AssignmentSection(assignmentRows(visitViews), today, onReorderVisits)
         VehicleStockSection(stockItems, openCount)
@@ -66,7 +66,7 @@ internal fun WorkDashboardTab(
 }
 
 @Composable
-private fun WorkHeader() {
+private fun WorkHeader(partnerName: String) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     // Header (129:2288)
@@ -76,7 +76,7 @@ private fun WorkHeader() {
     ) {
         Text(
             text = buildAnnotatedString {
-                append("${PARTNER_SAMPLE_NAME}님 ")
+                append("${partnerName}님 ")
                 withStyle(typography.titleMid.toSpanStyle()) { append("좋은 아침이에요.") }
             },
             style = typography.titleLarge,

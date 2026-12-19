@@ -42,6 +42,8 @@ internal data class PartnerVisitFixture(
     val targetFilterIds: List<String>,
     val urgent: Boolean = false,
     val completed: Boolean = false,
+    /** [time] is the arrival time agreed by phone, not only the planned one. */
+    val arrivalConfirmed: Boolean = false,
     val filterStatuses: List<PartnerFilterStatus>,
 ) {
     val displayName: String get() = "$maskedName · $customerId"
@@ -192,6 +194,8 @@ internal data class PartnerVisitRequest(
     /** Three dates in the customer's preference order. */
     val options: List<VisitDateOption>,
     val remainingHours: Int,
+    /** The technician's own date, waiting for the customer. */
+    val proposal: VisitProposal? = null,
 )
 
 internal fun partnerVisitRequests(today: LocalDate): List<PartnerVisitRequest> = listOf(

@@ -3,6 +3,7 @@ package com.senplo.plocare.ui.partner
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -57,6 +59,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -64,6 +68,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpOffset
@@ -77,8 +82,12 @@ import com.senplo.plocare.ui.components.PloCareButtonVariant
 import com.senplo.plocare.ui.components.PloCareCheckMark
 import com.senplo.plocare.ui.components.PloCareCheckboxStyle
 import com.senplo.plocare.ui.components.PloCareSegmentedTab
+import com.senplo.plocare.ui.components.PloCareToastHost
+import com.senplo.plocare.ui.components.rememberToastState
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
 import plocare.shared.generated.resources.ic_call
@@ -96,9 +105,47 @@ internal fun VisitManagementTab(
     onOpenCustomer: (String) -> Unit,
     onMoveVisit: (customerId: String, offset: Int) -> Unit,
     onConfirmRequest: (requestId: String, optionIndex: Int) -> Boolean,
+    daysOff: List<LocalDate>,
+    onConfirmArrival: (customerId: String, time: LocalTime) -> Unit,
+    onProposeDate: (requestId: String, proposal: VisitProposal) -> Unit,
+) {
+    val toast = rememberToastState()
+    Box {
+        VisitManagementContent(
+            visitViews = visitViews,
+            requests = requests,
+            onOpenCustomer = onOpenCustomer,
+            onMoveVisit = onMoveVisit,
+            onConfirmRequest = onConfirmRequest,
+            daysOff = daysOff,
+            onConfirmArrival = onConfirmArrival,
+            onProposeDate = onProposeDate,
+            showToast = toast::show,
+        )
+        PloCareToastHost(
+            state = toast,
+            wide = true,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 22.dp, vertical = 12.dp),
+        )
+    }
+}
+
+@Composable
+private fun VisitManagementContent(
+    visitViews: List<PartnerVisitView>,
+    requests: List<PartnerVisitRequest>,
+    onOpenCustomer: (String) -> Unit,
+    onMoveVisit: (customerId: String, offset: Int) -> Unit,
+    onConfirmRequest: (requestId: String, optionIndex: Int) -> Boolean,
+    daysOff: List<LocalDate>,
+    onConfirmArrival: (customerId: String, time: LocalTime) -> Unit,
+    onProposeDate: (requestId: String, proposal: VisitProposal) -> Unit,
+    showToast: (String) -> Unit,
 ) {
     var selectedView by rememberSaveable { mutableStateOf(VisitView.MAP) }
     var sheetRequestId by rememberSaveable { mutableStateOf<String?>(null) }
+    var proposeRequestId by rememberSaveable { mutableStateOf<String?>(null) }
+    var arrivalCustomerId by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -139,11 +186,17 @@ internal fun VisitManagementTab(
                         views = visitViews,
                         onReorder = { selectedView = VisitView.LIST },
                         onOpenCustomer = onOpenCustomer,
+                        onEnterArrival = { arrivalCustomerId = it },
+                        onAddressCopied = { showToast("주소를 복사했어요") },
                     )
                 }
                 VisitView.LIST -> {
                     if (requests.isNotEmpty()) {
-                        PendingSection(requests, onPickDate = { sheetRequestId = it })
+                        PendingSection(
+                            requests = requests,
+                            onPickDate = { sheetRequestId = it },
+                            onPropose = { proposeRequestId = it },
+                        )
                     }
                     TodayOrderSection(visitViews, onOpenCustomer, onMoveVisit)
                 }
@@ -158,6 +211,36 @@ internal fun VisitManagementTab(
             onDismiss = { sheetRequestId = null },
             onConfirm = { index ->
                 if (onConfirmRequest(sheetRequest.id, index)) sheetRequestId = null
+            },
+            onPropose = {
+                sheetRequestId = null
+                proposeRequestId = sheetRequest.id
+            },
+        )
+    }
+
+    val proposeRequest = requests.find { it.id == proposeRequestId }
+    if (proposeRequest != null) {
+        ProposeDateSheet(
+            request = proposeRequest,
+            daysOff = daysOff,
+            onDismiss = { proposeRequestId = null },
+            onConfirm = { proposal ->
+                onProposeDate(proposeRequest.id, proposal)
+                proposeRequestId = null
+                showToast("고객에게 다른 날짜를 제안했어요")
+            },
+        )
+    }
+
+    val arrivalVisit = visitViews.find { it.customerId == arrivalCustomerId }?.visit
+    if (arrivalVisit != null) {
+        ArrivalTimeSheet(
+            visit = arrivalVisit,
+            onDismiss = { arrivalCustomerId = null },
+            onConfirm = { time ->
+                onConfirmArrival(arrivalVisit.customerId, time)
+                arrivalCustomerId = null
             },
         )
     }
@@ -322,6 +405,8 @@ private fun NowVisitingSection(
     views: List<PartnerVisitView>,
     onReorder: () -> Unit,
     onOpenCustomer: (String) -> Unit,
+    onEnterArrival: (String) -> Unit,
+    onAddressCopied: () -> Unit,
 ) {
     val current = currentVisit(views) ?: return
     val colors = PloCareColor
@@ -349,13 +434,27 @@ private fun NowVisitingSection(
             }
             ReorderLink(onClick = onReorder)
         }
-        CurrentVisitCard(current, onStart = { onOpenCustomer(current.customerId) })
+        CurrentVisitCard(
+            view = current,
+            onStart = { onOpenCustomer(current.customerId) },
+            onEnterArrival = { onEnterArrival(current.customerId) },
+            onAddressCopied = onAddressCopied,
+        )
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CurrentVisitCard(view: PartnerVisitView, onStart: () -> Unit) {
+private fun CurrentVisitCard(
+    view: PartnerVisitView,
+    onStart: () -> Unit,
+    onEnterArrival: () -> Unit,
+    onAddressCopied: () -> Unit,
+) {
+    // The replacement, LocalClipboard, has no common way to build a text entry yet.
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     val visit = view.visit
@@ -378,25 +477,33 @@ private fun CurrentVisitCard(view: PartnerVisitView, onStart: () -> Unit) {
                 modifier = Modifier.weight(1f),
             )
         }
-        // Contact block (127:1307). 복사 and 전화 wait for the feature phase (clipboard, safe-number relay).
+        // Contact block (127:1307). 전화 waits for the safe-number relay.
         Column(
             modifier = Modifier.padding(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             ContactRow(
                 text = "${visit.address}\n${visit.addressDetail}",
-                button = { PartnerSmallButton("복사", Res.drawable.ic_content_copy, onClick = {}) },
+                button = {
+                    PartnerSmallButton("복사", Res.drawable.ic_content_copy) {
+                        clipboard.setText(AnnotatedString(visitFullAddress(visit.address, visit.addressDetail)))
+                        onAddressCopied()
+                    }
+                },
             )
             ContactRow(
                 text = safeNumberLines(visit),
                 button = { PartnerSmallButton("전화", Res.drawable.ic_call, onClick = {}) },
             )
         }
-        // Arrival guide (127:1296)
+        // Arrival guide (127:1296); opens 542:2486
         Row(
             modifier = Modifier
+                .minimumInteractiveComponentSize()
                 .fillMaxWidth()
-                .background(colors.PrimaryTint.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.PrimaryTint.copy(alpha = 0.6f))
+                .clickable(role = Role.Button, onClickLabel = "도착 시간 입력", onClick = onEnterArrival)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -431,10 +538,9 @@ private fun CurrentVisitCard(view: PartnerVisitView, onStart: () -> Unit) {
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // 길 안내 waits for the Kakao Navi intent (backlog).
             PloCareButton(
                 text = "길 안내",
-                onClick = {},
+                onClick = { uriHandler.openUri(directionsUrl(visit)) },
                 variant = PloCareButtonVariant.Secondary,
                 modifier = Modifier.weight(1f),
             )
@@ -463,7 +569,11 @@ private fun ContactRow(text: String, button: @Composable () -> Unit) {
 // ---- 15 list ----
 
 @Composable
-private fun PendingSection(requests: List<PartnerVisitRequest>, onPickDate: (String) -> Unit) {
+private fun PendingSection(
+    requests: List<PartnerVisitRequest>,
+    onPickDate: (String) -> Unit,
+    onPropose: (String) -> Unit,
+) {
     val colors = PloCareColor
     // 확정 대기 (127:1610)
     Column(
@@ -493,12 +603,18 @@ private fun PendingSection(requests: List<PartnerVisitRequest>, onPickDate: (Str
                 modifier = Modifier.weight(1f),
             )
         }
-        requests.forEach { request -> PendingRequestCard(request, onPickDate = { onPickDate(request.id) }) }
+        requests.forEach { request ->
+            PendingRequestCard(
+                request = request,
+                onPickDate = { onPickDate(request.id) },
+                onPropose = { onPropose(request.id) },
+            )
+        }
     }
 }
 
 @Composable
-private fun PendingRequestCard(request: PartnerVisitRequest, onPickDate: () -> Unit) {
+private fun PendingRequestCard(request: PartnerVisitRequest, onPickDate: () -> Unit, onPropose: () -> Unit) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     val shape = RoundedCornerShape(12.dp)
@@ -514,9 +630,14 @@ private fun PendingRequestCard(request: PartnerVisitRequest, onPickDate: () -> U
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(text = visitTitle(request.maskedName, request.customerId), style = typography.titleMid, color = colors.TextMain)
-            PartnerBadge("새 요청", colors.Primary, colors.Primary.copy(alpha = 0.1f))
+            // A sent proposal has no Figma state; it reuses the badge and the trailing text.
+            PartnerBadge(
+                text = if (request.proposal == null) "새 요청" else "수락 대기",
+                textColor = colors.Primary,
+                fill = colors.Primary.copy(alpha = 0.1f),
+            )
             Text(
-                text = "자동 배정",
+                text = request.proposal?.let(::proposalLabel) ?: "자동 배정",
                 style = typography.labelMidMedium,
                 color = colors.Primary,
                 textAlign = TextAlign.End,
@@ -557,10 +678,9 @@ private fun PendingRequestCard(request: PartnerVisitRequest, onPickDate: () -> U
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // 다른 날짜 제안 has no Figma destination yet.
             PloCareButton(
                 text = "다른 날짜 제안",
-                onClick = {},
+                onClick = onPropose,
                 variant = PloCareButtonVariant.Secondary,
                 modifier = Modifier.weight(1f),
             )
@@ -806,6 +926,7 @@ private fun VisitDateSheet(
     request: PartnerVisitRequest,
     onDismiss: () -> Unit,
     onConfirm: (Int) -> Unit,
+    onPropose: () -> Unit,
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
@@ -872,10 +993,9 @@ private fun VisitDateSheet(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // 다른 날짜 제안 has no Figma destination yet.
                 PloCareButton(
                     text = "다른 날짜 제안",
-                    onClick = {},
+                    onClick = onPropose,
                     variant = PloCareButtonVariant.Secondary,
                     modifier = Modifier.weight(1f),
                 )

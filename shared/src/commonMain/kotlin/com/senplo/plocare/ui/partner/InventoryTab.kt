@@ -69,6 +69,7 @@ internal fun InventoryTab(
     onAdjustStock: (itemId: String, delta: Int) -> Unit,
     onSetStock: (itemId: String, quantity: Int) -> Unit,
     onAddStock: (maker: String, filterName: String) -> Boolean,
+    onOpenStockLog: () -> Unit,
 ) {
     var showAddSheet by rememberSaveable { mutableStateOf(false) }
     val required = inventoryRequirements(visitViews)
@@ -118,7 +119,7 @@ internal fun InventoryTab(
                 onSetStock = onSetStock,
                 onAddFilter = { showAddSheet = true },
             )
-            StockLogSection(stockLog)
+            StockLogSection(stockLog, onOpenStockLog)
         }
     }
 
@@ -334,7 +335,7 @@ private fun QuantityField(item: StockItem, short: Boolean, onSet: (Int) -> Unit)
 }
 
 @Composable
-private fun StockLogSection(log: List<StockLogEntry>) {
+private fun StockLogSection(log: List<StockLogEntry>, onOpenAll: () -> Unit) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     val shape = RoundedCornerShape(12.dp)
@@ -349,8 +350,7 @@ private fun StockLogSection(log: List<StockLogEntry>) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PartnerSectionHeading("최근 입출고")
-            // 전체 보기 has no Figma destination yet.
-            PartnerTextLink("전체 보기", onClick = {})
+            PartnerTextLink("전체 보기", onClick = onOpenAll)
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(
@@ -364,27 +364,7 @@ private fun StockLogSection(log: List<StockLogEntry>) {
                 if (log.isEmpty()) {
                     Text(text = "아직 입출고 기록이 없어요", style = typography.labelMidMedium, color = colors.Black50Muted)
                 }
-                log.take(3).forEach { entry ->
-                    Row(
-                        modifier = Modifier.semantics(mergeDescendants = true) {},
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = entry.timeLabel,
-                            style = typography.labelMidMedium,
-                            color = colors.Black50Muted,
-                            modifier = Modifier.width(80.dp),
-                        )
-                        Text(
-                            text = entry.text,
-                            style = typography.labelMidMedium,
-                            color = colors.TextMain,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(text = entry.source, style = typography.labelMidMedium, color = colors.Primary)
-                    }
-                }
+                log.take(3).forEach { StockLogRow(it, time = it.timeLabel, timeModifier = Modifier.width(80.dp)) }
             }
             Text(
                 text = "교체 작업을 기록하면 자동으로 줄어요 • 구매한 만큼 +로 올려요",
@@ -392,6 +372,27 @@ private fun StockLogSection(log: List<StockLogEntry>) {
                 color = colors.Black60Body,
             )
         }
+    }
+}
+
+/** Time, movement, and who or what caused it; shared with the full log (523:1933). */
+@Composable
+internal fun StockLogRow(entry: StockLogEntry, time: String, timeModifier: Modifier = Modifier) {
+    val colors = PloCareColor
+    val typography = PloCareTheme.typography
+    Row(
+        modifier = Modifier.semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = time, style = typography.labelMidMedium, color = colors.Black50Muted, modifier = timeModifier)
+        Text(
+            text = entry.text,
+            style = typography.labelMidMedium,
+            color = colors.TextMain,
+            modifier = Modifier.weight(1f),
+        )
+        Text(text = entry.source, style = typography.labelMidMedium, color = colors.Primary)
     }
 }
 
