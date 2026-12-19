@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.senplo.plocare.auth.AppSession
 import com.senplo.plocare.domain.filter.DashboardSnapshot
 import com.senplo.plocare.domain.filter.PurifierDevice
+import com.senplo.plocare.domain.filter.SamplePricingPolicy
 import com.senplo.plocare.navigation.ConsumerTabItem
 import com.senplo.plocare.ui.components.PloCareBottomBar
 import com.senplo.plocare.ui.components.PloCareButton
@@ -62,6 +63,8 @@ fun ConsumerMainScreen(
     onRecordReplacement: suspend (filterIds: List<String>, replacedOn: LocalDate?) -> String?,
     undoLastReplacement: () -> (suspend () -> String?)? = { null },
     loadState: DeviceLoadState = DeviceLoadState.Ready,
+    /** Shows the Figma sample prices and subscription. */
+    isSample: Boolean = false,
     /** Starts the settings wizard for a new purifier; null on sample data. */
     onAddPurifier: PurifierAdder? = null,
     account: AppSession? = null,
@@ -129,6 +132,7 @@ fun ConsumerMainScreen(
                         onOpenPurchase = onOpenPurchase,
                         onOpenSettings = onOpenSettings,
                         undoLastReplacement = undoLastReplacement,
+                        pricingPolicy = if (isSample) SamplePricingPolicy() else null,
                         onRecordReplacement = { filterIds, replacedOn ->
                             val failure = onRecordReplacement(filterIds, replacedOn)
                             // The replaced filters are no longer what the user came here to replace.

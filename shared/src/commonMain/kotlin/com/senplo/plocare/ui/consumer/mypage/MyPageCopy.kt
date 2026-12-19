@@ -7,8 +7,8 @@ import com.senplo.plocare.ui.consumer.filtercare.Visit
 import com.senplo.plocare.ui.consumer.filtercare.label
 
 /**
- * Figma 283:6603: `제조사 A • A-IN900 4개 필터 • 센서 연결됨`. The sensor part stays `센서 연결됨` like the
- * Dashboard badge until the not-connected design arrives (2026-11-20 user decision).
+ * Figma 283:6603: `제조사 A • A-IN900 4개 필터 • 센서 연결됨`. The sensor part of a registered sensor
+ * stays `센서 연결됨` like the Dashboard badge until the not-connected design arrives (2026-11-20 user decision).
  */
 internal fun purifierSummary(device: PurifierDevice): String {
     val model = listOf(device.makerName, device.modelCode)
@@ -16,8 +16,11 @@ internal fun purifierSummary(device: PurifierDevice): String {
         .joinToString(" • ")
     val filters = "${device.filters.size}개 필터"
     val head = if (model.isEmpty()) filters else "$model $filters"
-    return "$head • 센서 연결됨"
+    return "$head • ${if (device.hasRegisteredSensor) "센서 연결됨" else NO_SENSOR_LABEL}"
 }
+
+/** The setup wizard was not finished, so no sensor sends usage for this purifier. */
+internal const val NO_SENSOR_LABEL = "센서 등록 전"
 
 /** Figma `김*정`: every character between the first and the last is masked. */
 internal fun maskName(name: String): String {

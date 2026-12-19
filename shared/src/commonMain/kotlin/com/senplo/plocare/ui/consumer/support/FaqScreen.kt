@@ -56,8 +56,8 @@ internal fun FaqScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf(FaqCategory.ALL) }
     // Figma shows the first question open.
-    var expandedId by rememberSaveable { mutableStateOf<String?>(sampleFaqs.firstOrNull()?.id) }
-    val items = filterFaqs(sampleFaqs, category, query)
+    var expandedId by rememberSaveable { mutableStateOf<String?>(faqs.firstOrNull()?.id) }
+    val items = filterFaqs(faqs, category, query)
 
     Column(
         modifier = Modifier

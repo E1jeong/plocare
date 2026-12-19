@@ -72,7 +72,8 @@ fun FilterCareScreen(
     onRecordReplacement: suspend (filterIds: List<String>, replacedOn: LocalDate?) -> String? = { _, _ -> null },
     /** Takes the last record back and returns a message when it stays; null when it cannot be undone. */
     undoLastReplacement: () -> (suspend () -> String?)? = { null },
-    pricingPolicy: PricingPolicy = SamplePricingPolicy(),
+    /** Null with an account: no price is approved and the app sells nothing yet (BP-01). */
+    pricingPolicy: PricingPolicy? = SamplePricingPolicy(),
 ) {
     // A replaced filter has a new ID, so an old target can be gone.
     val targetIds = preselectedFilterIds.filter { id -> snapshot.filters.any { it.id == id } }.ifEmpty {
@@ -122,7 +123,7 @@ fun FilterCareScreen(
 @Composable
 private fun FilterCareContent(
     snapshot: DashboardSnapshot,
-    pricingPolicy: PricingPolicy,
+    pricingPolicy: PricingPolicy?,
     onOpenSettings: () -> Unit,
     onOpenPurchase: () -> Unit,
     onBookVisit: () -> Unit,
@@ -242,7 +243,7 @@ private fun DeviceSettingsSection(
 
 @Composable
 private fun ReplacementMethodSection(
-    pricingPolicy: PricingPolicy,
+    pricingPolicy: PricingPolicy?,
     onOpenPurchase: () -> Unit,
     onBookVisit: () -> Unit,
     onRecordReplacement: () -> Unit,
@@ -259,17 +260,18 @@ private fun ReplacementMethodSection(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ReplacementMethodCard(
                 title = "직접 교체",
-                detail = "정품 필터 • 무료 배송",
-                price = wonFrom(pricingPolicy.defaultFilterUnitPriceKrw),
-                actionLabel = "구매 • 구독",
-                recommended = true,
-                onAction = onOpenPurchase,
+                detail = if (pricingPolicy == null) "정품 필터 구매" else "정품 필터 • 무료 배송",
+                price = pricingPolicy?.let { wonFrom(it.defaultFilterUnitPriceKrw) } ?: "판매 준비 중",
+                actionLabel = if (pricingPolicy == null) "준비 중" else "구매 • 구독",
+                recommended = pricingPolicy != null,
+                onAction = onOpenPurchase.takeIf { pricingPolicy != null },
                 modifier = Modifier.weight(1f),
             )
             ReplacementMethodCard(
                 title = "방문 케어",
                 detail = "교체 • 살균 • 점검",
-                price = wonFrom(pricingPolicy.defaultFilterUnitPriceKrw + pricingPolicy.visitServiceBaseFeeKrw),
+                price = pricingPolicy?.let { wonFrom(it.defaultFilterUnitPriceKrw + it.visitServiceBaseFeeKrw) }
+                    ?: "비용은 확인 후 안내",
                 actionLabel = "방문예약",
                 recommended = false,
                 onAction = onBookVisit,
@@ -278,7 +280,7 @@ private fun ReplacementMethodSection(
         }
         ReplacementRecordCard(onRecordReplacement)
         // Subscription line (77:1571)
-        Box(
+        if (pricingPolicy != null) Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(colors.PrimaryContainerLight, bannerShape)
@@ -327,7 +329,8 @@ private fun ReplacementMethodCard(
     price: String,
     actionLabel: String,
     recommended: Boolean,
-    onAction: () -> Unit,
+    /** Null disables the button. */
+    onAction: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = PloCareColor
@@ -365,7 +368,8 @@ private fun ReplacementMethodCard(
         }
         PloCareButton(
             text = actionLabel,
-            onClick = onAction,
+            onClick = { onAction?.invoke() },
+            enabled = onAction != null,
             size = PloCareButtonSize.Small,
             variant = if (recommended) PloCareButtonVariant.Primary else PloCareButtonVariant.Secondary,
             modifier = Modifier.fillMaxWidth(),

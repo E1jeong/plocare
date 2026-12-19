@@ -61,18 +61,43 @@ internal data class FaqItem(
     val answer: String,
 )
 
-// Figma 120:1591 shows one answer, a note that the tech team registers answers per category; every
-// sample item reuses it until real FAQ content exists.
-private const val SAMPLE_FAQ_ANSWER = "기술팀이 질문 종류별로 등록해요. 글, 사진, 단계 번호를 넣을 수 있게 해 주세요."
-
-/** Figma 120:1591 sample questions (category labels unified with the chips). */
-internal val sampleFaqs: List<FaqItem> = listOf(
-    FaqItem("disconnected", FaqCategory.SENSOR_APP, "앱에 연결 끊김이 떠요", SAMPLE_FAQ_ANSWER),
-    FaqItem("battery", FaqCategory.SENSOR_APP, "센서는 배터리를 갈아야 하나요?", SAMPLE_FAQ_ANSWER),
-    FaqItem("schedule", FaqCategory.FILTER, "교체 예정일은 어떻게 계산되나요?", SAMPLE_FAQ_ANSWER),
-    FaqItem("self-replace", FaqCategory.FILTER, "직접 교체한 뒤 무엇을 눌러야 하나요?", SAMPLE_FAQ_ANSWER),
-    FaqItem("supplier", FaqCategory.PURCHASE, "필터는 누가 보내 주나요?", SAMPLE_FAQ_ANSWER),
-    FaqItem("visit-date", FaqCategory.VISIT, "방문 날짜를 바꾸고 싶어요", SAMPLE_FAQ_ANSWER),
+/**
+ * Answers about what the app does now. Figma 120:1591 has only sample questions with one note as the answer; the
+ * tech team can replace these texts.
+ */
+internal val faqs: List<FaqItem> = listOf(
+    FaqItem(
+        "usage-stopped", FaqCategory.SENSOR_APP, "사용량이 바뀌지 않아요",
+        "센서는 물을 쓸 때마다 Wi-Fi로 사용량을 보내요. 센서 전원과 공유기가 켜져 있는지 확인한 뒤 홈 화면에서 새로고침해 주세요.",
+    ),
+    FaqItem(
+        "wifi-changed", FaqCategory.SENSOR_APP, "공유기나 Wi-Fi 비밀번호를 바꿨어요",
+        "필터 관리의 정수기 설정에서 센서를 다시 연결하고 새 Wi-Fi를 등록해 주세요. 2.4GHz Wi-Fi만 쓸 수 있고, 이전 기록은 그대로 남아요.",
+    ),
+    FaqItem(
+        "flow-differs", FaqCategory.SENSOR_APP, "실제로 쓴 물의 양과 달라요",
+        "정수기 설정의 테스트에서 유량 보정을 해 주세요. 계량컵이나 생수병에 받은 양을 입력하면 그 뒤의 사용량을 더 정확하게 계산해요.",
+    ),
+    FaqItem(
+        "schedule", FaqCategory.FILTER, "교체 예정일은 어떻게 계산되나요?",
+        "필터의 교체 주기로 구한 날과 실제 사용량으로 구한 날 중 더 빠른 날을 보여 줘요. 주기와 정격 용량을 모두 모르는 필터는 날짜를 계산하지 않아요.",
+    ),
+    FaqItem(
+        "self-replace", FaqCategory.FILTER, "직접 교체한 뒤 무엇을 눌러야 하나요?",
+        "필터 관리에서 교체했어요를 누르고 바꾼 필터를 골라 주세요. 며칠 전에 바꿨다면 날짜도 바꿀 수 있어요. 잘못 기록했다면 24시간 안에 취소할 수 있어요.",
+    ),
+    FaqItem(
+        "purchase", FaqCategory.PURCHASE, "앱에서 필터를 살 수 있나요?",
+        "필터 구매와 정기 구독은 아직 준비 중이에요. 지금은 방문 케어를 신청하거나, 따로 산 필터로 바꾼 뒤 교체를 기록할 수 있어요.",
+    ),
+    FaqItem(
+        "visit-date", FaqCategory.VISIT, "방문 날짜를 바꾸고 싶어요",
+        "마이페이지의 예약 • 교체 이력에서 신청을 취소한 뒤 원하는 날짜로 다시 신청해 주세요.",
+    ),
+    FaqItem(
+        "delete-account", FaqCategory.ACCOUNT, "탈퇴하면 기록은 어떻게 되나요?",
+        "정수기, 필터, 사용량, 문의와 방문 기록이 모두 지워지고 되돌릴 수 없어요. 마이페이지의 내 정보 수정에서 탈퇴할 수 있어요.",
+    ),
 )
 
 internal fun filterFaqs(items: List<FaqItem>, category: FaqCategory, query: String): List<FaqItem> {

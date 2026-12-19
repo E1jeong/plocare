@@ -70,7 +70,7 @@ class DashboardCopyTest {
         assertEquals("1단 세디먼트", banner.filterLabel)
         assertEquals("9월 22일(화) 교체 예상", banner.headline)
         assertEquals("남은 50L", banner.remainingLabel)
-        assertEquals("9월 15일까지 구매하면 제때 받아요", banner.purchaseHint)
+        assertEquals("9월 15일까지 새 필터를 준비해 주세요", banner.purchaseHint)
     }
 
     @Test
@@ -83,10 +83,10 @@ class DashboardCopyTest {
         val overdue = assertNotNull(replacementBanner(snapshotWith(sampleFilter(usageL = 1_545.0, remainingL = 0.0, days = 0))))
         assertEquals("교체 시기가 지났어요", overdue.headline)
         assertNull(overdue.remainingLabel)
-        assertEquals("지금 구매하면 가장 빨리 받아요", overdue.purchaseHint)
+        assertEquals("새 필터를 준비해 주세요", overdue.purchaseHint)
 
         val lastDay = assertNotNull(replacementBanner(snapshotWith(sampleFilter(days = PURCHASE_LEAD_DAYS))))
-        assertEquals("지금 구매하면 가장 빨리 받아요", lastDay.purchaseHint)
+        assertEquals("새 필터를 준비해 주세요", lastDay.purchaseHint)
 
         val cycleOnly = assertNotNull(replacementBanner(snapshotWith(sampleFilter(rated = 0.0, days = 5))))
         assertNull(cycleOnly.remainingLabel)
@@ -103,7 +103,7 @@ class DashboardCopyTest {
         assertEquals("a", forecast.filterId)
         assertEquals("9월 22일(화) 교체 예상", forecast.headline)
         assertEquals(listOf("1단 세디먼트", "D-12", "남은 양 50L"), forecast.chips)
-        assertEquals("구매 권장일 9월 15일(화) • 배송 기간 포함", forecast.purchaseLine)
+        assertEquals("필터 준비 권장일 9월 15일(화)", forecast.purchaseLine)
         assertEquals("함께 갈면 좋은 필터 2단 세디먼트 (17일 차이)", forecast.companionLine)
     }
 

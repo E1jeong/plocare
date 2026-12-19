@@ -105,9 +105,9 @@ internal fun replacementBanner(snapshot: DashboardSnapshot): ReplacementBannerCo
     }
     val purchaseBy = date.minus(PURCHASE_LEAD_DAYS, DateTimeUnit.DAY)
     val purchaseHint = if (purchaseBy > snapshot.today) {
-        "${formatKoreanMonthDay(purchaseBy)}까지 구매하면 제때 받아요"
+        "${formatKoreanMonthDay(purchaseBy)}까지 새 필터를 준비해 주세요"
     } else {
-        "지금 구매하면 가장 빨리 받아요"
+        "새 필터를 준비해 주세요"
     }
     return ReplacementBannerCopy(
         filterId = nearest.id,
@@ -151,7 +151,7 @@ internal fun replacementForecast(snapshot: DashboardSnapshot): ReplacementForeca
                 null
             },
         ),
-        purchaseLine = "구매 권장일 ${formatKoreanDateWithWeekday(purchaseBy)} • 배송 기간 포함",
+        purchaseLine = "필터 준비 권장일 ${formatKoreanDateWithWeekday(purchaseBy)}",
         companionLine = companion?.let {
             "함께 갈면 좋은 필터 ${filterTitle(it)} (${it.effectiveRemainingDays - nearest.effectiveRemainingDays}일 차이)"
         },

@@ -72,6 +72,7 @@ import com.senplo.plocare.domain.filter.FilterSnapshot
 import com.senplo.plocare.domain.filter.PURIFIER_NAME_LIMIT
 import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.domain.filter.PurifierModelCatalogEntry
+import com.senplo.plocare.ui.consumer.mypage.NO_SENSOR_LABEL
 import com.senplo.plocare.ui.settings.ModelPicker
 import com.senplo.plocare.ui.settings.PurifierAdder
 import com.senplo.plocare.ui.theme.PloCareColor
@@ -543,7 +544,11 @@ private fun DashboardHeader(
             ) {
                 // Figma shows only `연결됨` (349:1886). A not-connected default screen will come from the
                 // designer; until then the badge stays fixed (2026-11-20 user decision).
-                HeaderChip(text = "연결됨", color = colors.Primary, showDot = true)
+                if (device.hasRegisteredSensor) {
+                    HeaderChip(text = "연결됨", color = colors.Primary, showDot = true)
+                } else {
+                    HeaderChip(text = NO_SENSOR_LABEL, color = colors.Black50Muted)
+                }
                 HeaderChip(text = "${filterCount}개 필터", color = colors.Primary)
                 Text(
                     text = syncText,

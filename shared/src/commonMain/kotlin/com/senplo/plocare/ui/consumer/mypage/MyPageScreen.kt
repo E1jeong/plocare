@@ -103,7 +103,7 @@ fun MyPageScreen(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                SectionTitle("내 정보 • 구독 • 예약을 한곳에서")
+                SectionTitle(if (account == null) "내 정보 • 구독 • 예약을 한곳에서" else "내 정보 • 예약을 한곳에서")
                 ProfileCard(
                     account = account,
                     contactStatus = contactStatus,
@@ -114,7 +114,7 @@ fun MyPageScreen(
                     modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    SubscriptionCard(modifier = Modifier.weight(1f).fillMaxHeight())
+                    SubscriptionCard(isSample = account == null, modifier = Modifier.weight(1f).fillMaxHeight())
                     VisitCard(
                         summary = visitSummary,
                         // A visit needs a purifier, so without one the button starts with adding it.
@@ -300,14 +300,14 @@ private fun ActionBar(
     }
 }
 
-// Subscription card (79:3590): the Figma sample until a subscription backend exists (NV-07, BP-01).
+// Subscription card (79:3590): the Figma sample only without an account; no subscription backend exists (NV-07, BP-01).
 @Composable
-private fun SubscriptionCard(modifier: Modifier = Modifier) {
+private fun SubscriptionCard(isSample: Boolean, modifier: Modifier = Modifier) {
     WhiteCard(modifier = modifier, verticalArrangement = Arrangement.SpaceBetween) {
-        CardHeading(label = "정기 구독", value = "이용 중")
+        CardHeading(label = "정기 구독", value = if (isSample) "이용 중" else "준비 중")
         // 79:3629: 38dp row; Figma's 8px line height is its typography anomaly, so the chip style is used.
         Box(modifier = Modifier.height(38.dp), contentAlignment = Alignment.CenterStart) {
-            Text(text = "다음 배송 11월 5일", style = chipTextStyle(), color = PloCareColor.Primary)
+            Text(text = if (isSample) "다음 배송 11월 5일" else "아직 신청할 수 없어요", style = chipTextStyle(), color = PloCareColor.Primary)
         }
     }
 }
@@ -421,8 +421,8 @@ private fun NavigationRow(title: String, subtitle: String, onClick: () -> Unit) 
     }
 }
 
-// Settings list (79:3664). The subscription destination does not exist yet and the replacement alert toggle is
-// local state only. The draft's history subtitle also names purchases, which the app does not have.
+// Settings list (79:3664) without its subscription row, because no subscription exists yet. The replacement alert
+// toggle is local state only. The draft's history subtitle also names purchases, which the app does not have.
 @Composable
 private fun SettingsCard(
     onOpenHistory: () -> Unit,
@@ -431,8 +431,6 @@ private fun SettingsCard(
 ) {
     var replacementAlert by rememberSaveable { mutableStateOf(false) }
     ListCard {
-        NavigationRow(title = "구독 • 결제 관리", subtitle = "결제 수단 • 구독 해지", onClick = {})
-        ListDivider()
         NavigationRow(title = "예약 • 교체 이력", subtitle = "방문 예약 • 필터 교체 기록", onClick = onOpenHistory)
         ListDivider()
         Row(

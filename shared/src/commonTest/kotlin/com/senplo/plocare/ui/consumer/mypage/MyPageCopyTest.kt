@@ -25,6 +25,8 @@ class MyPageCopyTest {
     fun purifierSummaryStaysConnectedForStaleTelemetry() {
         val stale = devices.first().copy(lastTelemetryAt = now - 48.hours)
         assertEquals(true, purifierSummary(stale).endsWith("• 센서 연결됨"))
+        // An unfinished setup leaves a purifier without a sensor.
+        assertEquals(true, purifierSummary(stale.copy(sensors = emptyList())).endsWith("• 센서 등록 전"))
     }
 
     @Test

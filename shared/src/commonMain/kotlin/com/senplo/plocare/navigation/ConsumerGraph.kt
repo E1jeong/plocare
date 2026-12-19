@@ -101,6 +101,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
                 onRecordReplacement = session::replaceFilters,
                 undoLastReplacement = session::undoLastReplacement,
                 loadState = loadState,
+                isSample = api == null,
                 onAddPurifier = navController.rememberPurifierAdder(session),
                 account = account,
                 contactStatus = contactStatus(contact),

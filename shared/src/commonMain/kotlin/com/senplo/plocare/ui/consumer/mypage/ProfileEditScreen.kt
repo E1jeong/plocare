@@ -143,7 +143,7 @@ internal fun ProfileEditScreen(
                     AccountRow(
                         title = "회원 탈퇴",
                         titleColor = colors.Black50Muted,
-                        subtitle = "구독 중이면 해지 후 탈퇴할 수 있어요",
+                        subtitle = if (hasSubscription) "구독 중이면 해지 후 탈퇴할 수 있어요" else "모든 기록이 지워져요",
                     ) { dialog = AccountDialog.DELETE }
                 }
             }
@@ -187,9 +187,9 @@ internal fun ProfileEditScreen(
         AccountDialog.DELETE -> if (hasSubscription) {
             PloCareConfirmDialog(
                 title = "구독을 먼저 해지해 주세요",
-                message = "정기 구독이 남아 있으면 탈퇴할 수 없어요.\n구독 • 결제 관리에서 해지한 뒤 다시 시도해 주세요",
+                message = "정기 구독이 남아 있으면 탈퇴할 수 없어요.\n해지한 뒤 다시 시도해 주세요",
                 dismissText = "닫기",
-                confirmText = "구독 관리로",
+                confirmText = "마이페이지로",
                 onDismiss = { dialog = null },
                 onConfirm = {
                     dialog = null

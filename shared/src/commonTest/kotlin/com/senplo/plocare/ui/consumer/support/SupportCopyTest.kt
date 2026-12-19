@@ -15,20 +15,19 @@ class SupportCopyTest {
 
     @Test
     fun faqFiltersByCategoryAndQuery() {
-        assertEquals(sampleFaqs, filterFaqs(sampleFaqs, FaqCategory.ALL, ""))
+        assertEquals(faqs, filterFaqs(faqs, FaqCategory.ALL, ""))
         assertEquals(
-            listOf("disconnected", "battery"),
-            filterFaqs(sampleFaqs, FaqCategory.SENSOR_APP, "").map { it.id },
+            listOf("usage-stopped", "wifi-changed", "flow-differs"),
+            filterFaqs(faqs, FaqCategory.SENSOR_APP, "").map { it.id },
         )
-        assertEquals(listOf("schedule"), filterFaqs(sampleFaqs, FaqCategory.ALL, "  예정일 ").map { it.id })
-        assertEquals(emptyList(), filterFaqs(sampleFaqs, FaqCategory.VISIT, "배터리"))
-        assertEquals(emptyList(), filterFaqs(sampleFaqs, FaqCategory.ACCOUNT, ""))
+        assertEquals(listOf("schedule"), filterFaqs(faqs, FaqCategory.ALL, "  예정일 ").map { it.id })
+        assertEquals(emptyList(), filterFaqs(faqs, FaqCategory.VISIT, "필터"))
     }
 
     @Test
-    fun faqSampleLabelsMatchChips() {
-        // Figma row labels (`센서•앱`, `필터. 교체`) are unified with the chip labels.
-        assertTrue(sampleFaqs.all { it.category != FaqCategory.ALL })
-        assertTrue(sampleFaqs.none { it.question.startsWith(" ") })
+    fun everyFaqChipHasAnAnswer() {
+        assertEquals(FaqCategory.entries.toSet() - FaqCategory.ALL, faqs.map { it.category }.toSet())
+        assertTrue(faqs.all { it.answer.isNotBlank() })
+        assertTrue(faqs.none { it.question.startsWith(" ") })
     }
 }

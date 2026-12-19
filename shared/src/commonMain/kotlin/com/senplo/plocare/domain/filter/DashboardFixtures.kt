@@ -11,6 +11,8 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 object DashboardFixtures {
+    private val sampleSensor = PurifierSensor("sample-sensor", "")
+
     const val KITCHEN_ID = "device-kitchen"
     const val OFFICE_ID = "device-office"
 
@@ -67,6 +69,7 @@ object DashboardFixtures {
             dailyAvgL = dailyAvgL,
             recentDailyUsageL = recentDailyUsageL,
             lastTelemetryAt = now - 2.minutes,
+            sensors = listOf(sampleSensor),
             filters = listOf(
                 cartridge(
                     id = "kitchen-1",
@@ -167,6 +170,7 @@ object DashboardFixtures {
             dailyAvgL = dailyAvgL,
             recentDailyUsageL = recentDailyUsageL,
             lastTelemetryAt = now - 30.hours,
+            sensors = listOf(sampleSensor),
             filters = listOf(
                 FilterCartridge(
                     id = "office-1",
