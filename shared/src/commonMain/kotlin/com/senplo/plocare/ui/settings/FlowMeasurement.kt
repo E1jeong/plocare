@@ -162,7 +162,7 @@ internal fun otherSensorMessage(sensors: List<PurifierSensor>): String =
     "이 정수기에 등록한 센서가 아니에요. 라벨 이름이 ${sensors.joinToString(", ") { it.bluetoothName }}인 센서를 골라 주세요."
 
 internal const val DETECTION_OFF_MESSAGE =
-    "센서가 아직 물을 감지할 준비가 되지 않았어요. 물을 잠그고 잠시 뒤에 다시 시도해 주세요."
+    "센서가 아직 물을 감지할 준비가 되지 않았어요. 물을 잠그고 잠시 뒤에 다시 시도해 주세요. 계속 안 되면 센서 전원을 껐다 켜 주세요."
 
 internal sealed interface FlowCalibrationState {
     data object Choosing : FlowCalibrationState
