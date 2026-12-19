@@ -177,6 +177,50 @@ data class ReplacementResponse(
 data class CreateReplacementRequest(@SerialName("filter_ids") val filterIds: List<String>)
 
 @Serializable
+data class ContactConsentInput(
+    @SerialName("privacy_version") val privacyVersion: String,
+    @SerialName("partner_sharing_version") val partnerSharingVersion: String,
+)
+
+@Serializable
+data class ContactConsentResponse(
+    @SerialName("privacy_version") val privacyVersion: String,
+    @SerialName("partner_sharing_version") val partnerSharingVersion: String,
+)
+
+/** Every field is null when the user saved no contact. */
+@Serializable
+data class ContactResponse(
+    val name: String?,
+    val phone: String?,
+    @SerialName("road_address") val roadAddress: String?,
+    @SerialName("address_detail") val addressDetail: String?,
+    val postcode: String?,
+    val note: String?,
+    val consent: ContactConsentResponse?,
+) {
+    override fun toString(): String = "ContactResponse"
+}
+
+/** The contact fields have no default, so a null is sent and clears the field. */
+@Serializable
+data class UpdateContactRequest(
+    val name: String?,
+    val phone: String?,
+    @SerialName("road_address") val roadAddress: String?,
+    @SerialName("address_detail") val addressDetail: String?,
+    val postcode: String?,
+    val note: String?,
+    val consent: ContactConsentInput? = null,
+) {
+    override fun toString(): String = "UpdateContactRequest"
+}
+
+/** The code of a `409`, where one route has several reasons. */
+@Serializable
+data class ConflictResponse(val code: String? = null)
+
+@Serializable
 data class CreateClaimRequest(@SerialName("purifier_id") val purifierId: String)
 
 @Serializable

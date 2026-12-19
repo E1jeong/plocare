@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,132 +32,215 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.senplo.plocare.ui.components.PloCareBottomSheet
 import com.senplo.plocare.ui.components.PloCareButton
 import com.senplo.plocare.ui.components.PloCareButtonSize
 import com.senplo.plocare.ui.components.PloCareButtonVariant
+import com.senplo.plocare.ui.components.PloCareConfirmDialog
 import com.senplo.plocare.ui.components.PloCareTextField
+import com.senplo.plocare.ui.components.PloCareToastHost
+import com.senplo.plocare.ui.components.rememberToastState
+import com.senplo.plocare.ui.consumer.ContactSaveResult
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
 import plocare.shared.generated.resources.ic_back
 
-// Figma 11 연락처·주소 등록 (114:1721)
+/**
+ * Figma 11 연락처·주소 등록 (114:1721). A saved contact with both consents opens without the consent part, unless
+ * the server asks for it. The signature stays on the phone; the server gets the document versions.
+ */
 @Composable
 internal fun ContactAddressScreen(
     onBack: () -> Unit,
-    onSave: (ContactAddressDraft) -> Unit,
-    initial: ContactAddressDraft = ContactAddressDraft(),
+    onSave: suspend (draft: ContactAddressDraft, withConsent: Boolean) -> ContactSaveResult,
+    /** Called after a save or a deletion. */
+    onFinished: () -> Unit,
+    /** The saved contact; null when there is none. */
+    saved: ContactAddressDraft? = null,
+    /** Shown in the name field of a new contact. */
+    defaultName: String = "",
+    /** Returns a message when the deletion failed. */
+    onDelete: suspend () -> String? = { null },
     onOpenTerms: (ContactConsent) -> Unit = {},
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     // Saved, so opening a terms document does not lose the input.
-    var draft by rememberSaveable(stateSaver = ContactAddressDraftSaver) { mutableStateOf(initial) }
+    var draft by rememberSaveable(stateSaver = ContactAddressDraftSaver) { mutableStateOf(saved ?: ContactAddressDraft(name = defaultName)) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     val signature = remember { SignatureState() }
-    val canSave = draft.hasContactBasics(requireName = false) && draft.hasRequiredAgreement(signature.isSigned)
+    var consentNeeded by rememberSaveable { mutableStateOf(saved?.hasConsents != true) }
+    var busy by remember { mutableStateOf(false) }
+    var deleteOpen by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val toast = rememberToastState()
+    val canSave = !busy && draft.hasContactBasics(requireName = false) &&
+        (!consentNeeded || draft.hasRequiredAgreement(signature.isSigned))
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.White)
-            .statusBarsPadding(),
-    ) {
-        // Header (114:1724)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    fun save() {
+        busy = true
+        scope.launch {
+            when (val result = onSave(draft, consentNeeded)) {
+                ContactSaveResult.Saved -> onFinished()
+                ContactSaveResult.ConsentRequired -> {
+                    consentNeeded = true
+                    draft = draft.copy(privacyConsent = false, partnerConsent = false)
+                    toast.show("저장하려면 아래 항목에 동의해 주세요.")
+                }
+                is ContactSaveResult.Failed -> toast.show(result.message)
+            }
+            busy = false
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(colors.White).statusBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding()) {
+            // Header (114:1724)
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button, onClick = onBack)
-                    .padding(vertical = 4.dp, horizontal = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(painter = painterResource(Res.drawable.ic_back), contentDescription = "뒤로", tint = colors.TextMain)
-                Text(
-                    text = "연락처 • 주소 등록",
-                    style = typography.titleLarge,
-                    color = colors.TextMain,
-                    modifier = Modifier.semantics { heading() },
-                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClick = onBack)
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painter = painterResource(Res.drawable.ic_back), contentDescription = "뒤로", tint = colors.TextMain)
+                    Text(
+                        text = "연락처 • 주소 등록",
+                        style = typography.titleLarge,
+                        color = colors.TextMain,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
             }
-        }
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(top = 8.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
             Column(
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = 8.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                ContactPhoneField(
-                    digits = draft.phoneDigits,
-                    onDigitsChange = { draft = draft.copy(phoneDigits = it) },
-                    safeNumberBadge = false,
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    // Not in the frame: the visiting partner needs a name to ask for.
+                    ContactField(label = "성함", optional = true) {
+                        PloCareTextField(
+                            value = draft.name,
+                            onValueChange = { draft = draft.copy(name = it.take(CONTACT_NAME_MAX_LENGTH)) },
+                            placeholder = "예) 홍길동",
+                        )
+                    }
+                    ContactPhoneField(
+                        digits = draft.phoneDigits,
+                        onDigitsChange = { draft = draft.copy(phoneDigits = it) },
+                        safeNumberBadge = false,
+                    )
+                    ContactAddressFields(
+                        address = draft.address,
+                        onAddressChange = { draft = draft.withTypedAddress(it) },
+                        addressDetail = draft.addressDetail,
+                        onAddressDetailChange = {
+                            draft = draft.copy(addressDetail = it.take(CONTACT_ADDRESS_DETAIL_MAX_LENGTH))
+                        },
+                        onSearchAddress = { searchOpen = true },
+                    )
+                    ContactNoteField(
+                        label = "요청사항",
+                        note = draft.note,
+                        onNoteChange = { draft = draft.copy(note = it) },
+                        showCounter = true,
+                    )
+                    if (consentNeeded) {
+                        ContactConsentRows(
+                            draft = draft,
+                            onConsentChange = { consent, agreed -> draft = draft.withConsent(consent, agreed) },
+                            onOpenTerms = onOpenTerms,
+                        )
+                        ContactSignatureField(state = signature, padHeight = 100.dp)
+                    }
+                    if (saved != null) {
+                        Text(
+                            text = "연락처 • 주소 삭제",
+                            style = typography.labelMidMedium,
+                            color = colors.Black50Muted,
+                            textDecoration = TextDecoration.Underline,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(role = Role.Button, enabled = !busy) { deleteOpen = true }
+                                .padding(vertical = 12.dp),
+                        )
+                    }
+                }
+                // 114:1884
+                Text(
+                    text = "필터 관리에서 구매• 예약을 처음 누를 때도 같은 내용을 받아요. 등록한 정보는 이 화면에서 언제든 바꿀 수 있어요",
+                    style = typography.labelMidMedium,
+                    color = colors.Black50Muted,
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
-                ContactAddressFields(
-                    address = draft.address,
-                    onAddressChange = { draft = draft.copy(address = it) },
-                    addressDetail = draft.addressDetail,
-                    onAddressDetailChange = { draft = draft.copy(addressDetail = it) },
-                    onSearchAddress = { searchOpen = true },
-                )
-                ContactNoteField(
-                    label = "요청사항",
-                    note = draft.note,
-                    onNoteChange = { draft = draft.copy(note = it) },
-                    showCounter = true,
-                )
-                ContactConsentRows(
-                    draft = draft,
-                    onConsentChange = { consent, agreed -> draft = draft.withConsent(consent, agreed) },
-                    onOpenTerms = onOpenTerms,
-                )
-                ContactSignatureField(state = signature, padHeight = 100.dp)
             }
-            // 114:1884
-            Text(
-                text = "필터 관리에서 구매• 예약을 처음 누를 때도 같은 내용을 받아요. 등록한 정보는 이 화면에서 언제든 바꿀 수 있어요",
-                style = typography.labelMidMedium,
-                color = colors.Black50Muted,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-        }
 
-        // Bottom action (114:1793)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 16.dp),
-        ) {
-            PloCareButton(
-                text = "동의하고 저장",
-                onClick = { onSave(draft) },
-                size = PloCareButtonSize.Large,
-                enabled = canSave,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // Bottom action (114:1793)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 16.dp),
+            ) {
+                PloCareButton(
+                    text = if (consentNeeded) "동의하고 저장" else "저장",
+                    onClick = { save() },
+                    size = PloCareButtonSize.Large,
+                    enabled = canSave,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
+        PloCareToastHost(
+            state = toast,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 110.dp),
+        )
+    }
+
+    if (deleteOpen) {
+        PloCareConfirmDialog(
+            title = "연락처와 주소를 지울까요?",
+            message = "동의 기록도 함께 지워져요.\n진행 중인 방문 예약에는 그대로 남아 있어요",
+            confirmText = "삭제",
+            confirmVariant = PloCareButtonVariant.Danger,
+            busy = busy,
+            onDismiss = { deleteOpen = false },
+            onConfirm = {
+                busy = true
+                scope.launch {
+                    val failure = onDelete()
+                    busy = false
+                    deleteOpen = false
+                    if (failure == null) onFinished() else toast.show(failure)
+                }
+            },
+        )
     }
 
     if (searchOpen) {
         AddressSearchDialog(
-            onSelected = { address ->
-                draft = draft.copy(address = address)
+            onSelected = { address, postcode ->
+                draft = draft.copy(address = address.take(CONTACT_ADDRESS_MAX_LENGTH), postcode = postcode)
                 searchOpen = false
             },
             onDismiss = { searchOpen = false },
@@ -219,7 +304,7 @@ internal fun ContactOnboardingSheet(
                     )
                     ContactAddressFields(
                         address = draft.address,
-                        onAddressChange = { draft = draft.copy(address = it) },
+                        onAddressChange = { draft = draft.withTypedAddress(it) },
                         addressDetail = draft.addressDetail,
                         onAddressDetailChange = { draft = draft.copy(addressDetail = it) },
                         onSearchAddress = onSearchAddress,

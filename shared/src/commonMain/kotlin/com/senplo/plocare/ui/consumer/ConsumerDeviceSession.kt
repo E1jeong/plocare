@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import com.senplo.plocare.ui.consumer.filtercare.VisitRequestDraft
-import com.senplo.plocare.ui.consumer.mypage.ContactAddressDraft
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -43,6 +42,7 @@ class ConsumerDeviceSession(
     val timeZone: TimeZone = TimeZone.currentSystemDefault(),
     now: Instant = Clock.System.now(),
     private val server: PurifierServer? = null,
+    accountServer: AccountServer? = null,
     val repository: PurifierRepository = PurifierRepository(
         if (server == null) DashboardFixtures.devices(now, timeZone) else emptyList(),
     ),
@@ -63,14 +63,7 @@ class ConsumerDeviceSession(
         devices.value.firstOrNull()?.id.orEmpty(),
     )
 
-    private val _contact = MutableStateFlow<ContactAddressDraft?>(null)
-
-    /** Contact and address live only as long as the app runs; the server does not store them. */
-    internal val contact: StateFlow<ContactAddressDraft?> = _contact.asStateFlow()
-
-    internal fun saveContact(contact: ContactAddressDraft) {
-        _contact.value = contact
-    }
+    internal val account = AccountSession(accountServer)
 
     fun selectedDevice(): PurifierDevice =
         repository.device(selectedId.value) ?: devices.value.first()

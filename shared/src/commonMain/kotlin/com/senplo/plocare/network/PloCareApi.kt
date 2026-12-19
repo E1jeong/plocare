@@ -23,7 +23,8 @@ sealed class ApiException(message: String, cause: Throwable? = null) : Exception
     /** The session (or, on login, the Google token) is not accepted. */
     class Unauthorized : ApiException("Not authorized")
 
-    class Status(val code: Int) : ApiException("Server answered $code")
+    /** [reason] tells the conflicts of one route apart, e.g. `consent_required`. */
+    class Status(val code: Int, val reason: String? = null) : ApiException("Server answered $code ${reason.orEmpty()}".trim())
 
     class Unexpected(cause: Throwable) : ApiException("Unreadable server answer", cause)
 }
@@ -87,6 +88,15 @@ class PloCareApi(
     suspend fun replaceFilters(purifierId: String, filterIds: List<String>): PurifierResponse =
         authorized(HttpMethod.Post, "/v1/purifiers/$purifierId/replacements", CreateReplacementRequest(filterIds)).read()
 
+    suspend fun contact(): ContactResponse = authorized(HttpMethod.Get, "/v1/account/contact").read()
+
+    suspend fun updateContact(request: UpdateContactRequest): ContactResponse =
+        authorized(HttpMethod.Patch, "/v1/account/contact", request).read()
+
+    suspend fun deleteContact() {
+        authorized(HttpMethod.Delete, "/v1/account/contact")
+    }
+
     suspend fun createClaim(purifierId: String): CreateClaimResponse =
         authorized(HttpMethod.Post, "/v1/devices/claims", CreateClaimRequest(purifierId)).read()
 
@@ -122,6 +132,14 @@ class PloCareApi(
         return when {
             response.status.isSuccess() -> response
             response.status == HttpStatusCode.Unauthorized -> throw ApiException.Unauthorized()
+            response.status == HttpStatusCode.Conflict -> {
+                val conflict = try {
+                    response.read<ConflictResponse>()
+                } catch (_: ApiException.Unexpected) {
+                    null
+                }
+                throw ApiException.Status(response.status.value, conflict?.code)
+            }
             else -> throw ApiException.Status(response.status.value)
         }
     }

@@ -7,7 +7,7 @@ import androidx.compose.ui.Modifier
 @Composable
 actual fun AddressSearchView(
     modifier: Modifier,
-    onSelected: (String) -> Unit,
+    onSelected: (address: String, postcode: String) -> Unit,
     fallback: @Composable () -> Unit,
 ) {
     Box(modifier) { fallback() }

@@ -36,7 +36,7 @@ if (window.daum && daum.Postcode) {
     oncomplete: function (data) {
       var address = data.userSelectedType === 'J' ? data.jibunAddress : data.roadAddress;
       address = address || data.address;
-      PloCare.onSelected(data.buildingName ? address + ' ' + data.buildingName : address);
+      PloCare.onSelected(data.buildingName ? address + ' ' + data.buildingName : address, data.zonecode || '');
     }
   }).embed(document.getElementById('search'));
 }
@@ -46,12 +46,12 @@ if (window.daum && daum.Postcode) {
 
 private class AddressBridge(
     private val post: (() -> Unit) -> Unit,
-    private val selected: (String) -> Unit,
+    private val selected: (String, String) -> Unit,
     private val failed: () -> Unit,
 ) {
     // Called on the WebView's own thread.
     @JavascriptInterface
-    fun onSelected(address: String) = post { if (address.isNotBlank()) selected(address) }
+    fun onSelected(address: String, postcode: String) = post { if (address.isNotBlank()) selected(address, postcode) }
 
     @JavascriptInterface
     fun onFailed() = post { failed() }
@@ -61,7 +61,7 @@ private class AddressBridge(
 @Composable
 actual fun AddressSearchView(
     modifier: Modifier,
-    onSelected: (String) -> Unit,
+    onSelected: (address: String, postcode: String) -> Unit,
     fallback: @Composable () -> Unit,
 ) {
     var failed by remember { mutableStateOf(false) }
@@ -79,7 +79,7 @@ actual fun AddressSearchView(
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 addJavascriptInterface(
-                    AddressBridge(post = { post(it) }, selected = { currentOnSelected(it) }, failed = { failed = true }),
+                    AddressBridge(post = { post(it) }, selected = { address, postcode -> currentOnSelected(address, postcode) }, failed = { failed = true }),
                     "PloCare",
                 )
                 loadDataWithBaseURL(PAGE_ORIGIN, POSTCODE_PAGE, "text/html", "utf-8", null)

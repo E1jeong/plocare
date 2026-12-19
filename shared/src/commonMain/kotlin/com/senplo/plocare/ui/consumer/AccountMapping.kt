@@ -1,0 +1,37 @@
+package com.senplo.plocare.ui.consumer
+
+import com.senplo.plocare.network.ContactConsentInput
+import com.senplo.plocare.network.ContactResponse
+import com.senplo.plocare.network.UpdateContactRequest
+import com.senplo.plocare.ui.consumer.mypage.ContactAddressDraft
+import com.senplo.plocare.ui.consumer.support.TermsDocument
+
+private val currentConsent = ContactConsentInput(
+    privacyVersion = TermsDocument.PRIVACY_CONSENT.version,
+    partnerSharingVersion = TermsDocument.PARTNER_CONSENT.version,
+)
+
+/** An agreement to an older document counts as none, so the form asks again. */
+internal fun ContactResponse.toDraft(): ContactAddressDraft? {
+    if (phone == null || roadAddress == null) return null
+    return ContactAddressDraft(
+        name = name.orEmpty(),
+        phoneDigits = phone,
+        address = roadAddress,
+        addressDetail = addressDetail.orEmpty(),
+        postcode = postcode.orEmpty(),
+        note = note.orEmpty(),
+        privacyConsent = consent?.privacyVersion == currentConsent.privacyVersion,
+        partnerConsent = consent?.partnerSharingVersion == currentConsent.partnerSharingVersion,
+    )
+}
+
+internal fun ContactAddressDraft.toRequest(withConsent: Boolean) = UpdateContactRequest(
+    name = name.trim().ifEmpty { null },
+    phone = phoneDigits.ifEmpty { null },
+    roadAddress = address.trim().ifEmpty { null },
+    addressDetail = addressDetail.trim().ifEmpty { null },
+    postcode = postcode.ifEmpty { null },
+    note = note.trim().ifEmpty { null },
+    consent = currentConsent.takeIf { withConsent },
+)

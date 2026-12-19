@@ -7,6 +7,9 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 
 internal const val CONTACT_NOTE_MAX_LENGTH = 30
+internal const val CONTACT_NAME_MAX_LENGTH = 50
+internal const val CONTACT_ADDRESS_MAX_LENGTH = 200
+internal const val CONTACT_ADDRESS_DETAIL_MAX_LENGTH = 100
 private const val MOBILE_NUMBER_MAX_DIGITS = 11
 
 /** Contact, address, and consents shared by Figma 11 (114:1721) and its first-use sheets (79:1713, 180:1079). */
@@ -15,17 +18,30 @@ internal data class ContactAddressDraft(
     val phoneDigits: String = "",
     val address: String = "",
     val addressDetail: String = "",
+    /** Five digits from the address search; blank for a typed address. */
+    val postcode: String = "",
     val note: String = "",
     val privacyConsent: Boolean = false,
     val partnerConsent: Boolean = false,
-)
+) {
+    val hasConsents: Boolean get() = privacyConsent && partnerConsent
+
+    // Personal data; keep it out of logs.
+    override fun toString(): String = "ContactAddressDraft"
+}
 
 internal val ContactAddressDraftSaver = listSaver<ContactAddressDraft, Any>(
-    save = { listOf(it.name, it.phoneDigits, it.address, it.addressDetail, it.note, it.privacyConsent, it.partnerConsent) },
+    save = { listOf(it.name, it.phoneDigits, it.address, it.addressDetail, it.note, it.privacyConsent, it.partnerConsent, it.postcode) },
     restore = {
         ContactAddressDraft(
-            it[0] as String, it[1] as String, it[2] as String, it[3] as String, it[4] as String,
-            it[5] as Boolean, it[6] as Boolean,
+            name = it[0] as String,
+            phoneDigits = it[1] as String,
+            address = it[2] as String,
+            addressDetail = it[3] as String,
+            note = it[4] as String,
+            privacyConsent = it[5] as Boolean,
+            partnerConsent = it[6] as Boolean,
+            postcode = it[7] as String,
         )
     },
 )
@@ -53,12 +69,16 @@ internal fun limitContactNote(raw: String): String = raw.take(CONTACT_NOTE_MAX_L
 
 internal fun contactNoteCounter(note: String): String = "${note.length}/$CONTACT_NOTE_MAX_LENGTH"
 
+/** A typed change makes the postcode of the searched address unreliable. */
+internal fun ContactAddressDraft.withTypedAddress(text: String): ContactAddressDraft =
+    copy(address = text.take(CONTACT_ADDRESS_MAX_LENGTH), postcode = "")
+
 /** Sheet step 1 (79:1713) asks for the name; the full screen (114:1721) does not. */
 internal fun ContactAddressDraft.hasContactBasics(requireName: Boolean): Boolean =
     (!requireName || name.isNotBlank()) && isValidMobileNumber(phoneDigits) && address.isNotBlank()
 
 internal fun ContactAddressDraft.hasRequiredAgreement(signed: Boolean): Boolean =
-    privacyConsent && partnerConsent && signed
+    hasConsents && signed
 
 internal fun ContactAddressDraft.consented(consent: ContactConsent): Boolean = when (consent) {
     ContactConsent.PRIVACY -> privacyConsent

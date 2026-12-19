@@ -2,6 +2,7 @@ package com.senplo.plocare.ui.consumer.mypage
 
 import com.senplo.plocare.auth.AppSession
 import com.senplo.plocare.domain.filter.PurifierDevice
+import com.senplo.plocare.ui.consumer.RemoteState
 
 /**
  * Figma 283:6603: `제조사 A • A-IN900 4개 필터 • 센서 연결됨`. The sensor part stays `센서 연결됨` like the
@@ -56,6 +57,20 @@ internal const val PROFILE_NAME_MAX_LENGTH = 20
 
 internal fun editableProfileName(account: AppSession?): String =
     if (account == null) "김민정" else account.displayName.orEmpty()
+
+/** The contact bar of the profile card (79:3569). */
+enum class ContactStatus(val label: String, val action: String) {
+    LOADING("연락처 • 주소 확인 중", "열기"),
+    MISSING("연락처 • 주소 미등록", "등록하기"),
+    SAVED("연락처 • 주소 등록됨", "변경하기"),
+    FAILED("연락처 • 주소를 불러오지 못했어요", "다시 시도"),
+}
+
+internal fun contactStatus(contact: RemoteState<ContactAddressDraft?>): ContactStatus = when (contact) {
+    RemoteState.Loading -> ContactStatus.LOADING
+    is RemoteState.Failed -> ContactStatus.FAILED
+    is RemoteState.Ready -> if (contact.value == null) ContactStatus.MISSING else ContactStatus.SAVED
+}
 
 /** Null when no phone number is registered; without an account the Figma sample shows. */
 internal fun profilePhone(account: AppSession?, contact: ContactAddressDraft?): String? = when {

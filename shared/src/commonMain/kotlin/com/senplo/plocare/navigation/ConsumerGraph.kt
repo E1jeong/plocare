@@ -4,7 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -17,6 +20,7 @@ import androidx.navigation.toRoute
 import com.senplo.plocare.auth.rememberGoogleAuthService
 import com.senplo.plocare.domain.filter.DashboardSnapshot
 import com.senplo.plocare.domain.filter.buildDashboardSnapshot
+import com.senplo.plocare.ui.consumer.AccountServer
 import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.PloCareApi
 import com.senplo.plocare.network.PurifierServer
@@ -24,24 +28,29 @@ import com.senplo.plocare.network.serverFailureMessage
 import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
 import com.senplo.plocare.ui.consumer.ConsumerMainScreen
 import com.senplo.plocare.ui.consumer.DeviceLoadState
+import com.senplo.plocare.ui.consumer.RemoteContent
+import com.senplo.plocare.ui.consumer.RemoteState
 import com.senplo.plocare.ui.consumer.filtercare.FilterPurchaseScreen
 import com.senplo.plocare.ui.consumer.filtercare.VisitRequestScreen
 import com.senplo.plocare.ui.consumer.filtercare.decodeVisitFilterIds
 import com.senplo.plocare.ui.consumer.filtercare.encodeVisitFilterIds
-import com.senplo.plocare.ui.consumer.mypage.ContactAddressDraft
 import com.senplo.plocare.ui.consumer.mypage.ContactAddressScreen
 import com.senplo.plocare.ui.consumer.mypage.ContactConsent
 import com.senplo.plocare.ui.consumer.mypage.ProfileEditScreen
 import com.senplo.plocare.ui.consumer.mypage.ReplacementHistoryScreen
+import com.senplo.plocare.ui.consumer.mypage.contactStatus
 import com.senplo.plocare.ui.consumer.support.FaqScreen
 import com.senplo.plocare.ui.consumer.support.InquiryScreen
 import com.senplo.plocare.ui.consumer.support.MyInquiriesScreen
+import com.senplo.plocare.ui.consumer.support.SupportPage
 import com.senplo.plocare.ui.consumer.support.TermsDocument
 import com.senplo.plocare.ui.consumer.support.TermsScreen
+import com.senplo.plocare.ui.consumer.valueOrNull
 import com.senplo.plocare.ui.settings.PurifierAdder
 import com.senplo.plocare.ui.theme.AppAudience
 import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal const val CONSUMER_TAB_KEY = "consumerTab"
@@ -52,7 +61,10 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
     composable<Route.ConsumerMain> { entry ->
         val session = viewModel<ConsumerDeviceSession>(entry, factory = consumerSessionFactory(entry, api))
         // Runs on every return to this screen, so a finished wizard shows its purifier.
-        if (api != null) LaunchedEffect(session) { session.refresh() }
+        if (api != null) {
+            LaunchedEffect(session) { session.refresh() }
+            LaunchedEffect(session) { session.account.loadContact() }
+        }
         val tabName by entry.savedStateHandle
             .getStateFlow(CONSUMER_TAB_KEY, ConsumerTabItem.DASHBOARD.name)
             .collectAsState()
@@ -64,7 +76,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
         val devices by session.devices.collectAsState()
         val now by session.now.collectAsState()
         val loadState by session.loadState.collectAsState()
-        val contact by session.contact.collectAsState()
+        val contact by session.account.contact.collectAsState()
         val account = api?.sessions?.session?.collectAsState()?.value
         val snapshot = session.dashboardSnapshot()
         PloCareTheme(audience = AppAudience.USER) {
@@ -86,7 +98,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
                 loadState = loadState,
                 onAddPurifier = navController.rememberPurifierAdder(session),
                 account = account,
-                contactRegistered = contact != null,
+                contactStatus = contactStatus(contact),
                 onBookVisit = { filterIds ->
                     // Visit care needs a purifier; with none registered the entry does nothing.
                     if (devices.isNotEmpty()) {
@@ -153,16 +165,29 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
         )
     }
 
-    // Figma 11 연락처·주소 (114:1721), from MyPage, the profile, and the visit request; kept only while the app runs.
+    // Figma 11 연락처·주소 (114:1721), from MyPage, the profile, and the visit request.
     composable<Route.ContactAddress> { entry ->
         val session = navController.rememberConsumerSession(entry, api)
+        val contact by session.account.contact.collectAsState()
+        val account = api?.sessions?.session?.collectAsState()?.value
+        // The form keeps its first values, also when a save changes the contact while the screen leaves.
+        var saved by remember(entry) { mutableStateOf(contact) }
+        if (saved !is RemoteState.Ready) saved = contact
+        val scope = rememberCoroutineScope()
+        val ready = saved as? RemoteState.Ready
+        if (ready == null) {
+            SupportPage(title = "연락처 • 주소 등록", onBack = { navController.popBackStack() }) {
+                RemoteContent(saved, onRetry = { scope.launch { session.account.loadContact() } }) {}
+            }
+            return@composable
+        }
         ContactAddressScreen(
-            initial = session.contact.value ?: ContactAddressDraft(),
+            saved = ready.value,
+            defaultName = account?.displayName.orEmpty(),
             onBack = { navController.popBackStack() },
-            onSave = { draft ->
-                session.saveContact(draft)
-                navController.popBackStack()
-            },
+            onSave = session.account::saveContact,
+            onDelete = session.account::deleteContact,
+            onFinished = { navController.popBackStack() },
             onOpenTerms = { consent ->
                 navController.openTerms(
                     when (consent) {
@@ -197,14 +222,14 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
 
     composable<Route.ProfileEdit> { entry ->
         val session = navController.rememberConsumerSession(entry, api)
-        val contact by session.contact.collectAsState()
+        val contact by session.account.contact.collectAsState()
         val account = api?.sessions?.session?.collectAsState()?.value
         // The session ends before this screen leaves; keep the sample profile from flashing meanwhile.
         if (api != null && account == null) return@composable
         val google = rememberGoogleAuthService()
         ProfileEditScreen(
             account = account,
-            contact = contact,
+            contact = contact.valueOrNull,
             onBack = { navController.popBackStack() },
             onSave = { name ->
                 api?.sessions?.rename(name)
@@ -247,7 +272,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
         val route = entry.toRoute<Route.VisitRequest>()
         val parent = remember(entry) { navController.getBackStackEntry<Route.ConsumerMain>() }
         val session = navController.rememberConsumerSession(entry, api)
-        val contact by session.contact.collectAsState()
+        val contact by session.account.contact.collectAsState()
         val snapshot = session.dashboardSnapshot() ?: return@composable
         VisitRequestScreen(
             snapshot = snapshot,
@@ -258,7 +283,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
                 parent.savedStateHandle[CONSUMER_TAB_KEY] = ConsumerTabItem.DASHBOARD.name
             },
             onSubmitted = { navController.popBackStack() },
-            contact = contact,
+            contact = contact.valueOrNull,
             onChangeAddress = { navController.navigate(Route.ContactAddress) { launchSingleTop = true } },
         )
     }
@@ -299,7 +324,13 @@ private fun NavHostController.openTerms(document: TermsDocument) =
     navigate(Route.Terms(document.name)) { launchSingleTop = true }
 
 private fun consumerSessionFactory(owner: NavBackStackEntry, api: PloCareApi?) = viewModelFactory {
-    initializer { ConsumerDeviceSession(owner.savedStateHandle, server = api?.let(::PurifierServer)) }
+    initializer {
+        ConsumerDeviceSession(
+            owner.savedStateHandle,
+            server = api?.let(::PurifierServer),
+            accountServer = api?.let(::AccountServer),
+        )
+    }
 }
 
 /**

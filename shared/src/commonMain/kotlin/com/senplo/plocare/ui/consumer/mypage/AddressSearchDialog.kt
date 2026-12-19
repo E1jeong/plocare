@@ -22,11 +22,12 @@ import com.senplo.plocare.ui.consumer.support.SupportHeader
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 
-/** Full-screen Kakao postcode search behind `주소 검색`; Figma has no frame for the external page. */
-/** Covers the screen that opens it; a window of its own would leave the system bars dimmed. */
+/**
+ * Full-screen Kakao postcode search behind `주소 검색`; Figma has no frame for the external page. Covers the screen that opens it; a window of its own would leave the system bars dimmed.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal fun AddressSearchDialog(onSelected: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun AddressSearchDialog(onSelected: (address: String, postcode: String) -> Unit, onDismiss: () -> Unit) {
     BackHandler(onBack = onDismiss)
     Surface(modifier = Modifier.fillMaxSize(), color = PloCareColor.White) {
         Column(modifier = Modifier.systemBarsPadding().imePadding()) {

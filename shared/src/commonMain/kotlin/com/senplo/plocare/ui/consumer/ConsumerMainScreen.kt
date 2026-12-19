@@ -28,6 +28,7 @@ import com.senplo.plocare.ui.components.PloCareBottomBarItem
 import com.senplo.plocare.ui.consumer.dashboard.HomeDashboardScreen
 import com.senplo.plocare.ui.consumer.dashboard.NoPurifierScreen
 import com.senplo.plocare.ui.consumer.filtercare.FilterCareScreen
+import com.senplo.plocare.ui.consumer.mypage.ContactStatus
 import com.senplo.plocare.ui.consumer.mypage.MyPageScreen
 import com.senplo.plocare.ui.consumer.waterreport.WaterReportScreen
 import com.senplo.plocare.ui.settings.PurifierAdder
@@ -61,7 +62,7 @@ fun ConsumerMainScreen(
     /** Starts the settings wizard for a new purifier; null on sample data. */
     onAddPurifier: PurifierAdder? = null,
     account: AppSession? = null,
-    contactRegistered: Boolean = false,
+    contactStatus: ContactStatus = ContactStatus.MISSING,
     onBookVisit: (List<String>) -> Unit = {},
     onOpenPurchase: (List<String>) -> Unit = {},
     onOpenSettings: () -> Unit = {},
@@ -147,7 +148,7 @@ fun ConsumerMainScreen(
                     onOpenInquiry = onOpenInquiry,
                     onAddPurifier = onAddPurifier,
                     account = account,
-                    contactRegistered = contactRegistered,
+                    contactStatus = contactStatus,
                 )
             }
         }

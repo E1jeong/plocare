@@ -67,7 +67,7 @@ fun MyPageScreen(
     onAddPurifier: PurifierAdder? = null,
     /** The signed-in user; null shows the Figma sample profile. */
     account: AppSession? = null,
-    contactRegistered: Boolean = false,
+    contactStatus: ContactStatus = ContactStatus.MISSING,
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
@@ -105,7 +105,7 @@ fun MyPageScreen(
                 SectionTitle("내 정보 • 구독 • 예약을 한곳에서")
                 ProfileCard(
                     account = account,
-                    contactRegistered = contactRegistered,
+                    contactStatus = contactStatus,
                     onOpenProfile = onOpenProfile,
                     onOpenContactAddress = onOpenContactAddress,
                 )
@@ -193,7 +193,7 @@ private fun WhiteCard(
 @Composable
 private fun ProfileCard(
     account: AppSession?,
-    contactRegistered: Boolean,
+    contactStatus: ContactStatus,
     onOpenProfile: () -> Unit,
     onOpenContactAddress: () -> Unit,
 ) {
@@ -250,8 +250,8 @@ private fun ProfileCard(
         }
         // 79:3569
         ActionBar(
-            label = if (contactRegistered) "연락처 • 주소 등록됨" else "연락처 • 주소 미등록",
-            action = if (contactRegistered) "변경하기" else "등록하기",
+            label = contactStatus.label,
+            action = contactStatus.action,
             onClick = onOpenContactAddress,
             modifier = Modifier.fillMaxWidth(),
         )

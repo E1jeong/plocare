@@ -7,6 +7,11 @@ private val pendingArticle = listOf(TermsArticle("내용 준비 중", "이 문�
 
 internal enum class TermsDocument(
     val title: String,
+    /**
+     * Sent to the server with an agreement, 32 characters at most. A new value asks every user to agree again, so
+     * change it when the text of a consent document is settled or changes.
+     */
+    val version: String = "draft-2026-12-19",
     val effectiveDate: String? = null,
     val articles: List<TermsArticle> = pendingArticle,
 ) {

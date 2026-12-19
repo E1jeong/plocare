@@ -2,8 +2,6 @@ package com.senplo.plocare.network
 
 import androidx.lifecycle.SavedStateHandle
 import com.russhwolf.settings.MapSettings
-import com.russhwolf.settings.Settings
-import com.senplo.plocare.auth.AppSession
 import com.senplo.plocare.auth.GoogleUser
 import com.senplo.plocare.auth.SessionStore
 import com.senplo.plocare.domain.filter.FilterType
@@ -15,13 +13,6 @@ import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
 import com.senplo.plocare.ui.consumer.DeviceLoadState
 import com.senplo.plocare.ui.consumer.FILTERS_CHANGED_MESSAGE
 import com.senplo.plocare.ui.settings.ModelCatalogStore
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respond
-import io.ktor.client.engine.mock.toByteArray
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
-import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -33,44 +24,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
-
-private const val NOW = 1_797_400_000L
-
-private class Answer(val status: Int, val body: String = "")
-
-/** Scripted server: answers by `METHOD /path` and records what it was sent. */
-private class FakeServer(settings: Settings = MapSettings(), signedIn: Boolean = true) {
-    val answers = mutableMapOf<String, ArrayDeque<Answer>>()
-    val calls = mutableListOf<String>()
-    val bodies = mutableMapOf<String, String>()
-    var lastAuthorization: String? = null
-    var offline = false
-    val sessions = SessionStore(settings) { NOW }
-    private val client = HttpClientFactory.configure(
-        HttpClient(
-            MockEngine { request ->
-                if (offline) throw IllegalStateException("no route to host")
-                val key = "${request.method.value} ${request.url.encodedPath}"
-                calls += key
-                lastAuthorization = request.headers[HttpHeaders.Authorization]
-                bodies[key] = request.body.toByteArray().decodeToString()
-                val queue = answers[key] ?: error("unexpected $key")
-                // The last answer repeats.
-                val answer = if (queue.size > 1) queue.removeFirst() else queue.first()
-                respond(answer.body, HttpStatusCode.fromValue(answer.status), headersOf(HttpHeaders.ContentType, "application/json"))
-            },
-        ),
-    )
-    val api = PloCareApi(client, "http://server:3000/", sessions)
-
-    init {
-        if (signedIn) sessions.save(AppSession("session-1", NOW + 100))
-    }
-
-    fun on(key: String, vararg answer: Answer) {
-        answers[key] = ArrayDeque(answer.toList())
-    }
-}
 
 private const val PURIFIER = """{"id":"p1","nickname":null,"model_code":"A-IN900","catalog_model_id":null,
  "filtration_type":null,"management_type":"visit_2m","prv_pressure_ckgf_cm2":250,"household_size":null,"address":null,
