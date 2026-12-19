@@ -57,7 +57,9 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -67,12 +69,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.senplo.plocare.domain.filter.DashboardSnapshot
 import com.senplo.plocare.domain.filter.FilterSnapshot
+import com.senplo.plocare.domain.filter.PURIFIER_NAME_LIMIT
 import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.delay
 import com.senplo.plocare.ui.consumer.DeviceLoadState
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
 import plocare.shared.generated.resources.ic_error
@@ -98,6 +102,7 @@ import plocare.shared.generated.resources.ic_add
 import plocare.shared.generated.resources.ic_chevron_down
 import plocare.shared.generated.resources.ic_close
 import plocare.shared.generated.resources.ic_delete
+import plocare.shared.generated.resources.ic_edit
 import kotlin.time.Instant
 
 /** Shows the purifier Dashboard, or the not-registered Dashboard (459:1812) when [snapshot] is null. */
@@ -112,10 +117,13 @@ fun HomeDashboardScreen(
     onOpenDeviceSettings: () -> Unit,
     /** Removes the purifier and returns a message when that failed. */
     onRemoveDevice: suspend (String) -> String?,
+    /** Renames the purifier and returns a message when that failed. */
+    onRenameDevice: suspend (id: String, name: String) -> String?,
     loadState: DeviceLoadState = DeviceLoadState.Ready,
     onAddPurifier: ((nickname: String) -> Unit)? = null,
 ) {
     var addSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
     val toast = rememberToastState()
     val scope = rememberCoroutineScope()
 
@@ -139,6 +147,7 @@ fun HomeDashboardScreen(
                 onRemoveDevice = { id ->
                     scope.launch { toast.show(onRemoveDevice(id) ?: "정수기를 제거했습니다") }
                 },
+                onRenameDevice = { id -> renamingId = id },
                 onOpenAddSheet = { addSheetOpen = true },
             )
         }
@@ -153,6 +162,18 @@ fun HomeDashboardScreen(
 
     if (addSheetOpen) {
         AddPurifierSheet(onDismiss = { addSheetOpen = false }, onAdd = onAddPurifier)
+    }
+
+    devices.find { it.id == renamingId }?.let { device ->
+        RenamePurifierSheet(
+            currentName = device.nickname,
+            onDismiss = { renamingId = null },
+            onRename = { name -> onRenameDevice(device.id, name) },
+            onRenamed = {
+                renamingId = null
+                toast.show("정수기 이름을 바꿨어요")
+            },
+        )
     }
 }
 
@@ -235,6 +256,7 @@ private fun PurifierDashboard(
     onRequestReplacement: (filterIds: List<String>) -> Unit,
     onOpenDeviceSettings: () -> Unit,
     onRemoveDevice: (String) -> Unit,
+    onRenameDevice: (String) -> Unit,
     onOpenAddSheet: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -350,6 +372,7 @@ private fun PurifierDashboard(
                     onSelectDevice(id)
                     switcherOpen = false
                 },
+                onRename = onRenameDevice,
                 onRemove = { id -> pendingRemoveId = id },
                 onAdd = {
                     switcherOpen = false
@@ -390,9 +413,6 @@ private fun PurifierDashboard(
         )
     }
 }
-
-
-private const val PURIFIER_NAME_LIMIT = 30
 
 @Composable
 private fun ReplacementBanner(
@@ -727,6 +747,7 @@ private fun PurifierSwitchSheet(
     devices: List<PurifierDevice>,
     selectedId: String,
     onSelect: (String) -> Unit,
+    onRename: (String) -> Unit,
     onRemove: (String) -> Unit,
     onAdd: () -> Unit,
 ) {
@@ -787,20 +808,12 @@ private fun PurifierSwitchSheet(
                             }
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .padding(end = 4.dp)
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable(role = Role.Button, onClick = { onRemove(device.id) }),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_delete),
-                            contentDescription = "${device.nickname} 제거",
-                            tint = colors.Black60Body,
-                        )
-                    }
+                    SwitchRowAction(Res.drawable.ic_edit, "${device.nickname} 이름 변경") { onRename(device.id) }
+                    SwitchRowAction(
+                        icon = Res.drawable.ic_delete,
+                        description = "${device.nickname} 제거",
+                        modifier = Modifier.padding(end = 4.dp),
+                    ) { onRemove(device.id) }
                 }
             }
         }
@@ -835,6 +848,100 @@ private fun PurifierSwitchSheet(
                     .height(5.dp)
                     .background(colors.Black10, RoundedCornerShape(100.dp)),
             )
+        }
+    }
+}
+
+/** The draft has only the delete icon; the rename icon beside it is in-house. */
+@Composable
+private fun SwitchRowAction(
+    icon: DrawableResource,
+    description: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painter = painterResource(icon), contentDescription = description, tint = PloCareColor.Black60Body)
+    }
+}
+
+/** No Figma frame; it takes the add sheet's layout. A failure stays in the sheet with the typed name. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RenamePurifierSheet(
+    currentName: String,
+    onDismiss: () -> Unit,
+    /** Returns a message when the name was not changed. */
+    onRename: suspend (name: String) -> String?,
+    onRenamed: () -> Unit,
+) {
+    val colors = PloCareColor
+    val typography = PloCareTheme.typography
+    val scope = rememberCoroutineScope()
+    var name by rememberSaveable { mutableStateOf(currentName) }
+    var busy by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+
+    PloCareBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, top = 24.dp, end = 24.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            Text(
+                text = "정수기 이름을 바꿉니다",
+                style = typography.titleLarge,
+                color = colors.TextMain,
+                modifier = Modifier.semantics { heading() },
+            )
+            SheetField(label = "정수기 이름") {
+                PloCareTextField(
+                    value = name,
+                    onValueChange = { name = it.take(PURIFIER_NAME_LIMIT) },
+                    placeholder = "예: 주방 정수기",
+                )
+                failure?.let {
+                    Text(
+                        text = it,
+                        style = typography.labelMidMedium,
+                        color = colors.StatusAlert,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PloCareButton(
+                    text = "취소",
+                    onClick = onDismiss,
+                    variant = PloCareButtonVariant.Secondary,
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f),
+                )
+                PloCareButton(
+                    text = "저장",
+                    onClick = {
+                        if (name.trim() == currentName) {
+                            onDismiss()
+                        } else {
+                            busy = true
+                            scope.launch {
+                                failure = onRename(name)
+                                busy = false
+                                if (failure == null) onRenamed()
+                            }
+                        }
+                    },
+                    enabled = !busy && name.isNotBlank(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }

@@ -75,6 +75,7 @@ data class CreatePurifierRequest(
 data class UpdatePurifierRequest(
     @SerialName("management_type") val managementType: ApiManagementType? = null,
     @SerialName("prv_pressure_ckgf_cm2") val prvPressureCkgfCm2: Int? = null,
+    val nickname: String? = null,
 )
 
 @Serializable

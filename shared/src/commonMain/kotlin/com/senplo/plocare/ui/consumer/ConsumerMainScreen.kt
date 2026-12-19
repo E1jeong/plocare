@@ -54,6 +54,7 @@ fun ConsumerMainScreen(
     onSelectDevice: (String) -> Unit,
     onRefreshTelemetry: suspend () -> Unit,
     onRemoveDevice: suspend (String) -> String?,
+    onRenameDevice: suspend (id: String, name: String) -> String?,
     onRecordReplacement: suspend (filterIds: List<String>) -> String?,
     loadState: DeviceLoadState = DeviceLoadState.Ready,
     /** Starts the settings wizard for a new purifier; null on sample data. */
@@ -106,6 +107,7 @@ fun ConsumerMainScreen(
                     },
                     onOpenDeviceSettings = onOpenSettings,
                     onRemoveDevice = onRemoveDevice,
+                    onRenameDevice = onRenameDevice,
                     loadState = loadState,
                     onAddPurifier = onAddPurifier,
                 )

@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.datetime.LocalDate
 import kotlin.time.Instant
 
+const val PURIFIER_NAME_LIMIT = 30
+
 class PurifierRepository(
     initialDevices: List<PurifierDevice>,
 ) {
@@ -70,7 +72,7 @@ class PurifierRepository(
 
     fun renameDevice(deviceId: String, nickname: String) {
         val trimmed = nickname.trim()
-        require(trimmed.isNotEmpty() && trimmed.length <= 30) { "Nickname must be 1–30 characters" }
+        require(trimmed.isNotEmpty() && trimmed.length <= PURIFIER_NAME_LIMIT) { "Nickname must be 1–$PURIFIER_NAME_LIMIT characters" }
         _devices.value = _devices.value.map { device ->
             if (device.id == deviceId) device.copy(nickname = trimmed) else device
         }

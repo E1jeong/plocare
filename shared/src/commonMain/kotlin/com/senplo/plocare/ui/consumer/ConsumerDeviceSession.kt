@@ -3,6 +3,7 @@ package com.senplo.plocare.ui.consumer
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.senplo.plocare.domain.filter.DashboardFixtures
+import com.senplo.plocare.domain.filter.PURIFIER_NAME_LIMIT
 import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.domain.filter.PurifierRepository
 import com.senplo.plocare.domain.filter.ReplacementSource
@@ -137,6 +138,18 @@ class ConsumerDeviceSession(
                 address = draft.address.trim(),
             ),
         )
+    }
+
+    /** [name] is 1 to [PURIFIER_NAME_LIMIT] characters. Returns a message when the purifier kept its old name. */
+    suspend fun renameDevice(id: String, name: String): String? {
+        val trimmed = name.trim()
+        try {
+            server?.rename(id, trimmed)
+        } catch (e: ApiException) {
+            return e.serverFailureMessage()
+        }
+        repository.renameDevice(id, trimmed)
+        return null
     }
 
     /** Returns a message when the purifier could not be removed; it then stays in the list. */

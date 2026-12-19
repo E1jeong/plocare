@@ -20,6 +20,10 @@ class PurifierServer(private val api: PloCareApi) {
 
     suspend fun remove(purifierId: String) = api.deletePurifier(purifierId)
 
+    suspend fun rename(purifierId: String, nickname: String) {
+        api.updatePurifier(purifierId, UpdatePurifierRequest(nickname = nickname))
+    }
+
     suspend fun replaceFilters(purifierId: String, filterIds: List<String>) {
         api.replaceFilters(purifierId, filterIds)
     }

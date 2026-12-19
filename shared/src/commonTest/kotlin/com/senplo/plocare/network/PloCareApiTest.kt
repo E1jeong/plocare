@@ -237,6 +237,23 @@ class PloCareApiTest {
     }
 
     @Test
+    fun renameSendsOnlyTheNameAndAFailureKeepsTheOldOne() = runTest {
+        val server = FakeServer()
+        server.on("GET /v1/purifiers", Answer(200, "[$PURIFIER]"))
+        server.on("GET /v1/purifiers/p1/usage", Answer(200, USAGE))
+        server.on("GET /v1/purifiers/p1/replacements", Answer(200, "[]"))
+        server.on("PATCH /v1/purifiers/p1", Answer(500), Answer(200, PURIFIER))
+        val session = ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api))
+        session.refresh()
+
+        assertNotNull(session.renameDevice("p1", "거실"))
+        assertEquals(DEFAULT_PURIFIER_NAME, session.selectedDevice().nickname)
+        assertNull(session.renameDevice("p1", " 거실 "))
+        assertEquals("""{"nickname":"거실"}""", server.bodies["PATCH /v1/purifiers/p1"])
+        assertEquals("거실", session.selectedDevice().nickname)
+    }
+
+    @Test
     fun setupRegistersOnceAndReplacesOnlyItsOwnPurifierForAnotherModel() = runTest {
         val server = FakeServer()
         server.on("POST /v1/purifiers", Answer(201, PURIFIER), Answer(201, PURIFIER.replace("\"p1\"", "\"p2\"")))
