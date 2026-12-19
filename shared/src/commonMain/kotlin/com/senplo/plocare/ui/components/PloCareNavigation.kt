@@ -227,6 +227,8 @@ fun PloCareWizardHeader(
                 val pillShape = RoundedCornerShape(100.dp)
                 Row(
                     modifier = Modifier
+                        // Disabled pill (draft 535:2070)
+                        .alpha(if (testEnabled) 1f else 0.4f)
                         .dropShadow(
                             shape = pillShape,
                             shadow = Shadow(
@@ -238,8 +240,6 @@ fun PloCareWizardHeader(
                         .clip(pillShape)
                         .background(colors.White, pillShape)
                         .clickable(enabled = testEnabled, role = Role.Button, onClick = onTestClick)
-                        // No Figma disabled state: the pill dims like a disabled button.
-                        .alpha(if (testEnabled) 1f else 0.4f)
                         .padding(horizontal = 18.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),

@@ -39,6 +39,7 @@ class WaterReportCopyTest {
     fun profitSampleReproducesFigmaRentalNote() {
         val profit = DashboardFixtures.sampleSavings(DashboardFixtures.KITCHEN_ID)
         assertEquals(SavingsReportMode.PROFIT, profit.mode)
+        assertEquals(profit, DashboardFixtures.sampleSavings("registered-purifier"))
         assertEquals(profit.scheduledReplacementCostKrw - profit.ploCareTotalCostKrw, profit.netSavingsKrw)
         assertEquals(
             "새 정수기 재렌탈(연 334,800원) 대비로는 174,800원 덜 냈어요 • 단순 비교 아님",

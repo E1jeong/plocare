@@ -1,6 +1,7 @@
 package com.senplo.plocare
 
 import android.app.Application
+import android.util.Log
 import com.kakao.vectormap.KakaoMapSdk
 import com.senplo.plocare.di.initKoin
 import org.koin.android.ext.koin.androidContext
@@ -19,7 +20,12 @@ class PloCareApp : Application() {
         // Initialize Kakao Map SDK
         val kakaoAppKey = getString(R.string.kakao_app_key)
         if (kakaoAppKey.isNotBlank()) {
-            KakaoMapSdk.init(this, kakaoAppKey)
+            // The SDK ships ARM libraries only; elsewhere (x86 emulators) the map screens show their fallback.
+            try {
+                KakaoMapSdk.init(this, kakaoAppKey)
+            } catch (error: UnsatisfiedLinkError) {
+                Log.w("PloCareApp", "Kakao map is unavailable on this device", error)
+            }
         }
     }
 }

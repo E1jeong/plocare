@@ -28,7 +28,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -303,6 +305,7 @@ internal fun ManualWifiSheet(
                     value = ssid,
                     onValueChange = { ssid = it },
                     placeholder = "Wi-Fi 이름을 입력해 주세요",
+                    modifier = Modifier.notAutofilled(),
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
                 )
             }
@@ -311,6 +314,7 @@ internal fun ManualWifiSheet(
                     value = password,
                     onValueChange = { password = it },
                     placeholder = "비밀번호를 입력해 주세요",
+                    modifier = Modifier.notAutofilled(),
                     keyboardOptions = KeyboardOptions(
                         autoCorrectEnabled = false,
                         keyboardType = KeyboardType.Password,
@@ -348,3 +352,6 @@ internal const val NEARBY_EMPTY_MESSAGE = "주변에서 센서를 찾지 못했�
 
 /** Room for pasted spaces around the 8-character code; [normalizePop] trims them. */
 private const val POP_INPUT_LIMIT = 16
+
+/** Keeps the router's name and password out of password managers, which would save them as a PloCare login (UI-08). */
+private fun Modifier.notAutofilled(): Modifier = semantics { contentDataType = ContentDataType.None }

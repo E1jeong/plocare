@@ -23,11 +23,11 @@ object DashboardFixtures {
     }
 
     /**
-     * Fixed Figma savings samples until approved prices exist (`BP-01`): profit (79:3806) for the
-     * kitchen purifier with history, loss before break-even (94:4652) for the others.
+     * Fixed Figma savings samples until approved prices exist (`BP-01`): profit (79:3806) by default
+     * (user decision 2026-12-19), loss before break-even (94:4652) only for the sample office purifier.
      */
     fun sampleSavings(deviceId: String): SavingsEstimate =
-        if (deviceId == KITCHEN_ID) {
+        if (deviceId != OFFICE_ID) {
             SavingsEstimate(
                 elapsedMonths = 12,
                 scheduledReplacementCostKrw = 208_000,

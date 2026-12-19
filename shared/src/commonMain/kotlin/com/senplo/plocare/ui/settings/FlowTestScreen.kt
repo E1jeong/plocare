@@ -41,7 +41,7 @@ import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.delay
 
 /**
- * In-house 1-minute flow test (no Figma frame; user decision 2026-12-04), opened from the wizard
+ * 1-minute flow test (drafts 535:1952, 535:1999, 535:2048; user decision 2026-12-04), opened from the wizard
  * `테스트` pill. It runs a 60-second sample: no sensor stream exists yet (NV-06), so the values are
  * not measured and nothing is saved.
  */
@@ -216,7 +216,7 @@ private fun ProgressBar(progress: Float) {
             modifier = Modifier
                 .fillMaxHeight()
                 .fillMaxWidth(clamped)
-                .background(PloCareColor.Primary, RoundedCornerShape(4.dp)),
+                .background(PloCareColor.GradientMain, RoundedCornerShape(4.dp)),
         )
     }
 }
