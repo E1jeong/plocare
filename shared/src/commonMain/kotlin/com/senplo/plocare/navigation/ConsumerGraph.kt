@@ -140,17 +140,33 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
         }
     }
 
-    // Figma 12 1:1 문의 (120:721, 120:1157) and 13 FAQ (120:1591). Sending is not stored yet.
-    composable<Route.Inquiry> {
+    // Figma 12 1:1 문의 (120:721, 120:1157) and 13 FAQ (120:1591).
+    composable<Route.Inquiry> { entry ->
+        val session = navController.rememberConsumerSession(entry, api)
         InquiryScreen(
             onBack = { navController.popBackStack() },
             onOpenMyInquiries = { navController.navigate(Route.MyInquiries) { launchSingleTop = true } },
-            onSubmit = { navController.popBackStack() },
+            onSubmit = session.account::sendInquiry,
+            // The list shows that the inquiry arrived.
+            onSent = {
+                navController.navigate(Route.MyInquiries) {
+                    popUpTo<Route.Inquiry> { inclusive = true }
+                    launchSingleTop = true
+                }
+            },
         )
     }
 
-    composable<Route.MyInquiries> {
+    composable<Route.MyInquiries> { entry ->
+        val session = navController.rememberConsumerSession(entry, api)
+        val inquiries = session.account.inquiries?.collectAsState()?.value
+        val scope = rememberCoroutineScope()
+        // Runs on every return, so a new answer shows.
+        LaunchedEffect(session) { session.account.loadInquiries() }
         MyInquiriesScreen(
+            inquiries = inquiries,
+            onRetry = { scope.launch { session.account.loadInquiries() } },
+            onWrite = { navController.navigate(Route.Inquiry) { launchSingleTop = true } },
             onBack = { navController.popBackStack() },
             onOpenFaq = { navController.navigate(Route.Faq) { launchSingleTop = true } },
             onOpenTerms = { navController.openTerms(TermsDocument.SERVICE) },

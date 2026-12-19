@@ -24,10 +24,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -35,8 +38,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.senplo.plocare.ui.components.PloCareButton
+import com.senplo.plocare.ui.components.PloCareButtonSize
+import com.senplo.plocare.ui.consumer.RemoteContent
+import com.senplo.plocare.ui.consumer.RemoteState
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
+import kotlinx.datetime.TimeZone
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
@@ -47,8 +55,8 @@ import plocare.shared.generated.resources.ic_page_next
 import plocare.shared.generated.resources.ic_page_prev
 
 /**
- * Figma 12 내 문의 (120:1157). Rows and pages are Figma samples until inquiries are stored; there is
- * no detail screen yet.
+ * Figma 12 내 문의 (120:1157). A row opens in place to show the whole inquiry and its answer; the server sends every
+ * inquiry at once, so a real account has no pages. Without an account the rows and pages are Figma samples.
  */
 @Composable
 internal fun MyInquiriesScreen(
@@ -56,6 +64,10 @@ internal fun MyInquiriesScreen(
     onOpenFaq: () -> Unit,
     onOpenTerms: () -> Unit = {},
     onOpenPrivacy: () -> Unit = {},
+    /** Null shows the Figma sample. */
+    inquiries: RemoteState<List<Inquiry>>? = null,
+    onRetry: () -> Unit = {},
+    onWrite: () -> Unit = {},
 ) {
     val colors = PloCareColor
     var page by rememberSaveable { mutableIntStateOf(1) }
@@ -79,6 +91,10 @@ internal fun MyInquiriesScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 SupportSectionTitle("내가 남긴 문의")
+                if (inquiries != null) {
+                    RemoteContent(inquiries, onRetry) { InquiryList(it, onWrite) }
+                    return@Column
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -88,7 +104,7 @@ internal fun MyInquiriesScreen(
                 ) {
                     sampleInquiries.forEachIndexed { index, inquiry ->
                         if (index > 0) SupportDivider()
-                        InquiryRow(inquiry)
+                        InquiryRow(inquiry.status, inquiry.title, inquiry.dateLabel)
                     }
                 }
                 Pagination(
@@ -124,18 +140,75 @@ internal fun MyInquiriesScreen(
 }
 
 @Composable
-private fun InquiryRow(inquiry: InquirySummary) {
+private fun InquiryList(inquiries: List<Inquiry>, onWrite: () -> Unit) {
+    val colors = PloCareColor
+    val typography = PloCareTheme.typography
+    val timeZone = remember { TimeZone.currentSystemDefault() }
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.White, RoundedCornerShape(12.dp))
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (inquiries.isEmpty()) {
+            Text(text = "아직 남긴 문의가 없어요", style = typography.labelLarge, color = colors.Black50Muted)
+            PloCareButton(text = "문의 남기기", onClick = onWrite, size = PloCareButtonSize.Small)
+        }
+        inquiries.forEachIndexed { index, inquiry ->
+            val open = inquiry.id == openId
+            if (index > 0) SupportDivider()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                InquiryRow(
+                    status = inquiry.statusLabel,
+                    title = inquiry.content.lineSequence().first(),
+                    dateLabel = inquiry.dateLabel(timeZone),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClickLabel = if (open) "접기" else "자세히 보기") {
+                            openId = if (open) null else inquiry.id
+                        }
+                        .heightIn(min = 40.dp),
+                )
+                if (open) {
+                    Text(text = inquiry.category.label, style = typography.labelSmall, color = colors.Black50Muted)
+                    Text(text = inquiry.content, style = typography.labelMidMedium, color = colors.TextMain)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.Black0Surface, RoundedCornerShape(8.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (inquiry.answer != null) {
+                            Text(text = "답변", style = typography.labelMid, color = colors.Primary)
+                        }
+                        Text(
+                            text = inquiry.answer ?: "담당자가 확인하고 있어요. 답변이 오면 여기에 보여 드려요.",
+                            style = typography.labelMidMedium,
+                            color = if (inquiry.answer == null) colors.Black50Muted else colors.TextMain,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InquiryRow(status: String, title: String, dateLabel: String, modifier: Modifier = Modifier) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = inquiry.status,
+            text = status,
             style = typography.labelSmall,
             color = colors.Primary,
             modifier = Modifier
@@ -143,14 +216,14 @@ private fun InquiryRow(inquiry: InquirySummary) {
                 .padding(horizontal = 6.dp, vertical = 2.dp),
         )
         Text(
-            text = inquiry.title,
+            text = title,
             style = typography.labelMidMedium,
             color = colors.TextMain,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Text(text = inquiry.dateLabel, style = typography.labelSmall, color = colors.Black50Muted)
+        Text(text = dateLabel, style = typography.labelSmall, color = colors.Black50Muted)
     }
 }
 

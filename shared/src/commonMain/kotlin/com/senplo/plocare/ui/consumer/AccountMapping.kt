@@ -1,10 +1,15 @@
 package com.senplo.plocare.ui.consumer
 
+import com.senplo.plocare.network.ApiInquiryStatus
 import com.senplo.plocare.network.ContactConsentInput
 import com.senplo.plocare.network.ContactResponse
+import com.senplo.plocare.network.InquiryResponse
 import com.senplo.plocare.network.UpdateContactRequest
 import com.senplo.plocare.ui.consumer.mypage.ContactAddressDraft
+import com.senplo.plocare.ui.consumer.support.Inquiry
+import com.senplo.plocare.ui.consumer.support.InquiryCategory
 import com.senplo.plocare.ui.consumer.support.TermsDocument
+import kotlin.time.Instant
 
 private val currentConsent = ContactConsentInput(
     privacyVersion = TermsDocument.PRIVACY_CONSENT.version,
@@ -34,4 +39,12 @@ internal fun ContactAddressDraft.toRequest(withConsent: Boolean) = UpdateContact
     postcode = postcode.ifEmpty { null },
     note = note.trim().ifEmpty { null },
     consent = currentConsent.takeIf { withConsent },
+)
+
+internal fun InquiryResponse.toInquiry() = Inquiry(
+    id = id,
+    category = InquiryCategory.valueOf(category.name),
+    content = content,
+    answer = answer.takeIf { status == ApiInquiryStatus.ANSWERED },
+    sentAt = Instant.fromEpochSeconds(createdAt),
 )

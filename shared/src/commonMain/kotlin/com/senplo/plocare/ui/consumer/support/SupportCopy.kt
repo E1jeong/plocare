@@ -1,11 +1,37 @@
 package com.senplo.plocare.ui.consumer.support
 
-/** Inquiry types on the 1:1 inquiry form (120:721). */
-internal val inquiryCategories = listOf("센서• 앱 오류", "필터• 교체", "주문• 배송", "방문 예약", "기타")
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
-/** Sending is local until the inquiry backend (`NV-07`) exists. */
-internal fun canSubmitInquiry(category: String?, content: String): Boolean =
+/** Inquiry types on the 1:1 inquiry form (120:721). */
+internal enum class InquiryCategory(val label: String) {
+    SENSOR_APP("센서• 앱 오류"),
+    FILTER("필터• 교체"),
+    ORDER_DELIVERY("주문• 배송"),
+    VISIT("방문 예약"),
+    OTHER("기타"),
+}
+
+internal const val INQUIRY_MAX_LENGTH = 2_000
+
+internal fun canSubmitInquiry(category: InquiryCategory?, content: String): Boolean =
     category != null && content.isNotBlank()
+
+/** [answer] is null until the support team answers. */
+internal data class Inquiry(
+    val id: String,
+    val category: InquiryCategory,
+    val content: String,
+    val answer: String?,
+    val sentAt: Instant,
+) {
+    val statusLabel: String get() = if (answer == null) "접수됨" else "답변 완료"
+
+    /** Figma 120:1157 date, e.g. `10/27`. */
+    fun dateLabel(timeZone: TimeZone): String = sentAt.toLocalDateTime(timeZone).date.let { "${it.month.number}/${it.day}" }
+}
 
 internal data class InquirySummary(
     val status: String,
@@ -13,7 +39,7 @@ internal data class InquirySummary(
     val dateLabel: String,
 )
 
-/** Figma 120:1157 sample rows and page count, shown until inquiries are stored. */
+/** Figma 120:1157 sample rows and page count, shown without an account. */
 internal val sampleInquiries: List<InquirySummary> =
     List(5) { InquirySummary(status = "답변 완료", title = "구독 배송일 변경 문의", dateLabel = "10/27") }
 

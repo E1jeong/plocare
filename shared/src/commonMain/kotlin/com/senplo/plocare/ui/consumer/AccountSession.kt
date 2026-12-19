@@ -3,6 +3,8 @@ package com.senplo.plocare.ui.consumer
 import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.serverFailureMessage
 import com.senplo.plocare.ui.consumer.mypage.ContactAddressDraft
+import com.senplo.plocare.ui.consumer.support.Inquiry
+import com.senplo.plocare.ui.consumer.support.InquiryCategory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +46,29 @@ internal class AccountSession(private val server: AccountServer?) {
             },
         )
         return ContactSaveResult.Saved
+    }
+
+    private val _inquiries = MutableStateFlow<RemoteState<List<Inquiry>>>(RemoteState.Loading)
+
+    /** Newest first; null without a server, where the screens show the Figma sample. */
+    val inquiries: StateFlow<RemoteState<List<Inquiry>>>? = if (server == null) null else _inquiries.asStateFlow()
+
+    suspend fun loadInquiries() {
+        if (server == null) return
+        if (_inquiries.value is RemoteState.Failed) _inquiries.value = RemoteState.Loading
+        _inquiries.value = _inquiries.value.reread(server::inquiries)
+    }
+
+    /** Returns a message when the inquiry was not sent. */
+    suspend fun sendInquiry(category: InquiryCategory, content: String): String? {
+        val sent = try {
+            server?.sendInquiry(category, content.trim()) ?: return null
+        } catch (e: ApiException) {
+            return e.serverFailureMessage()
+        }
+        // Without an earlier list, the list screen reads all of them.
+        _inquiries.value.valueOrNull?.let { _inquiries.value = RemoteState.Ready(listOf(sent) + it) }
+        return null
     }
 
     /** Returns a message when the contact could not be deleted. */

@@ -97,6 +97,12 @@ class PloCareApi(
         authorized(HttpMethod.Delete, "/v1/account/contact")
     }
 
+    /** Newest first. */
+    suspend fun inquiries(): List<InquiryResponse> = authorized(HttpMethod.Get, "/v1/inquiries").read()
+
+    suspend fun createInquiry(request: CreateInquiryRequest): InquiryResponse =
+        authorized(HttpMethod.Post, "/v1/inquiries", request).read()
+
     suspend fun createClaim(purifierId: String): CreateClaimResponse =
         authorized(HttpMethod.Post, "/v1/devices/claims", CreateClaimRequest(purifierId)).read()
 

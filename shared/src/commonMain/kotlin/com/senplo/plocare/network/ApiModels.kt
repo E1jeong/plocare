@@ -216,6 +216,34 @@ data class UpdateContactRequest(
     override fun toString(): String = "UpdateContactRequest"
 }
 
+@Serializable
+enum class ApiInquiryCategory {
+    @SerialName("sensor_app") SENSOR_APP,
+    @SerialName("filter") FILTER,
+    @SerialName("order_delivery") ORDER_DELIVERY,
+    @SerialName("visit") VISIT,
+    @SerialName("other") OTHER,
+}
+
+@Serializable
+enum class ApiInquiryStatus {
+    @SerialName("received") RECEIVED,
+    @SerialName("answered") ANSWERED,
+}
+
+@Serializable
+data class CreateInquiryRequest(val category: ApiInquiryCategory, val content: String)
+
+@Serializable
+data class InquiryResponse(
+    val id: String,
+    val category: ApiInquiryCategory,
+    val content: String,
+    val status: ApiInquiryStatus,
+    val answer: String?,
+    @SerialName("created_at") val createdAt: Long,
+)
+
 /** The code of a `409`, where one route has several reasons. */
 @Serializable
 data class ConflictResponse(val code: String? = null)

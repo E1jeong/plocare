@@ -5,6 +5,7 @@ import com.senplo.plocare.network.FakeServer
 import com.senplo.plocare.ui.consumer.mypage.ContactAddressDraft
 import com.senplo.plocare.ui.consumer.mypage.ContactStatus
 import com.senplo.plocare.ui.consumer.mypage.contactStatus
+import com.senplo.plocare.ui.consumer.support.InquiryCategory
 import com.senplo.plocare.ui.consumer.support.TermsDocument
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -79,6 +80,29 @@ class AccountSessionTest {
         assertEquals(ContactStatus.SAVED, contactStatus(session.contact.value))
         assertNull(session.deleteContact())
         assertEquals(ContactStatus.MISSING, contactStatus(session.contact.value))
+    }
+
+    @Test
+    fun sentInquiryIsListedAndAnswersShow() = runTest {
+        fun inquiry(id: String, status: String, answer: String) =
+            """{"id":"$id","category":"sensor_app","content":"연결이 끊겨요","status":"$status","answer":$answer,"created_at":1797400000,"answered_at":null}"""
+        val server = FakeServer()
+        server.on("GET /v1/inquiries", Answer(503), Answer(200, "[${inquiry("i1", "answered", "\"전원을 확인해 주세요\"")}]"))
+        server.on("POST /v1/inquiries", Answer(500), Answer(201, inquiry("i2", "received", "null")))
+        val session = session(server)
+        session.loadInquiries()
+        assertIs<RemoteState.Failed>(session.inquiries?.value)
+        session.loadInquiries()
+
+        assertNotNull(session.sendInquiry(InquiryCategory.SENSOR_APP, "연결이 끊겨요"))
+        assertNull(session.sendInquiry(InquiryCategory.SENSOR_APP, " 연결이 끊겨요\n"))
+        assertEquals("""{"category":"sensor_app","content":"연결이 끊겨요"}""", server.bodies["POST /v1/inquiries"])
+        val listed = assertNotNull(session.inquiries?.value?.valueOrNull)
+        assertEquals(listOf("접수됨", "답변 완료"), listed.map { it.statusLabel })
+        assertEquals("전원을 확인해 주세요", listed.last().answer)
+        // Without an account the screens show samples, and sending stays local.
+        assertNull(AccountSession(null).inquiries)
+        assertNull(AccountSession(null).sendInquiry(InquiryCategory.OTHER, "x"))
     }
 
     @Test

@@ -9,8 +9,8 @@ class SupportCopyTest {
     @Test
     fun inquiryNeedsCategoryAndContent() {
         assertFalse(canSubmitInquiry(null, "앱이 꺼져요"))
-        assertFalse(canSubmitInquiry("기타", "   "))
-        assertTrue(canSubmitInquiry("기타", "앱이 꺼져요"))
+        assertFalse(canSubmitInquiry(InquiryCategory.OTHER, "   "))
+        assertTrue(canSubmitInquiry(InquiryCategory.OTHER, "앱이 꺼져요"))
     }
 
     @Test
