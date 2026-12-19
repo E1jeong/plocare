@@ -23,6 +23,7 @@ import com.senplo.plocare.domain.filter.DashboardSnapshot
 import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.domain.filter.SamplePricingPolicy
 import com.senplo.plocare.navigation.ConsumerTabItem
+import com.senplo.plocare.notification.ReplacementReminders
 import com.senplo.plocare.ui.components.PloCareBottomBar
 import com.senplo.plocare.ui.components.PloCareButton
 import com.senplo.plocare.ui.components.PloCareBottomBarItem
@@ -65,6 +66,8 @@ fun ConsumerMainScreen(
     loadState: DeviceLoadState = DeviceLoadState.Ready,
     /** Shows the Figma sample prices and subscription. */
     isSample: Boolean = false,
+    /** Null when the platform shows no notifications. */
+    reminders: ReplacementReminders? = null,
     /** Starts the settings wizard for a new purifier; null on sample data. */
     onAddPurifier: PurifierAdder? = null,
     account: AppSession? = null,
@@ -159,6 +162,7 @@ fun ConsumerMainScreen(
                     account = account,
                     contactStatus = contactStatus,
                     visitSummary = visitSummary,
+                    reminders = reminders,
                 )
             }
         }

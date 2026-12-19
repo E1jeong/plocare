@@ -79,6 +79,9 @@ kotlin {
             // Kakao Maps
             implementation(libs.kakao.maps)
 
+            // Daily replacement reminder
+            implementation(libs.androidx.work.runtime)
+
             // Code scanning
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.camera.camera2)

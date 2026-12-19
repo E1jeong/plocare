@@ -18,6 +18,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.senplo.plocare.auth.rememberGoogleAuthService
+import com.senplo.plocare.di.replacementReminders
 import com.senplo.plocare.domain.filter.DashboardSnapshot
 import com.senplo.plocare.domain.filter.buildDashboardSnapshot
 import com.senplo.plocare.ui.consumer.AccountServer
@@ -102,6 +103,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
                 undoLastReplacement = session::undoLastReplacement,
                 loadState = loadState,
                 isSample = api == null,
+                reminders = session.reminders,
                 onAddPurifier = navController.rememberPurifierAdder(session),
                 account = account,
                 contactStatus = contactStatus(contact),
@@ -366,6 +368,7 @@ private fun consumerSessionFactory(owner: NavBackStackEntry, api: PloCareApi?) =
             owner.savedStateHandle,
             server = api?.let(::PurifierServer),
             accountServer = api?.let(::AccountServer),
+            reminders = api?.let { replacementReminders() },
         )
     }
 }

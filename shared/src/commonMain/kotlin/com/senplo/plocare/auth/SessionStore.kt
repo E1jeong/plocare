@@ -24,6 +24,7 @@ data class AppSession(
 /** Keeps the session across app restarts; an expired one counts as signed out. */
 class SessionStore(
     private val settings: Settings,
+    private val onCleared: () -> Unit = {},
     private val nowSeconds: () -> Long = { Clock.System.now().epochSeconds },
 ) {
     private val _session = MutableStateFlow(load())
@@ -50,6 +51,7 @@ class SessionStore(
     fun clear() {
         settings.remove(KEY)
         _session.value = null
+        onCleared()
     }
 
     private fun load(): AppSession? = settings.getStringOrNull(KEY)

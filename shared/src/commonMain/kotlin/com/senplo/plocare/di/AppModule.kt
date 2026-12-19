@@ -4,11 +4,14 @@ import com.russhwolf.settings.Settings
 import com.senplo.plocare.auth.SessionStore
 import com.senplo.plocare.network.PloCareApi
 import com.senplo.plocare.network.createPlatformHttpClient
+import com.senplo.plocare.notification.ReminderScheduler
+import com.senplo.plocare.notification.ReplacementReminders
 import io.ktor.client.HttpClient
 import org.koin.core.context.startKoin
 import org.koin.core.module.Module
 import org.koin.dsl.KoinAppDeclaration
 import org.koin.dsl.module
+import org.koin.mp.KoinPlatform
 
 expect val platformModule: Module
 
@@ -20,13 +23,22 @@ val storageModule = module {
     single<Settings> { Settings() }
 }
 
+/** Null on platforms without a [ReminderScheduler]. */
+internal fun replacementReminders(): ReplacementReminders? =
+    KoinPlatform.getKoinOrNull()?.let { koin -> koin.getOrNull<ReminderScheduler>()?.let { koin.get<ReplacementReminders>() } }
+
 /** Connects the app to `plocare-backend` at [baseUrl]; without this module the app shows sample data. */
 fun backendModule(baseUrl: String): Module = module {
-    single { PloCareApi(get(), baseUrl, SessionStore(get())) }
+    // Signing out, deleting the account, and an expired session all end here.
+    single { PloCareApi(get(), baseUrl, SessionStore(get(), onCleared = { replacementReminders()?.clear() })) }
+}
+
+private val notificationModule = module {
+    single { ReplacementReminders(get(), get()) }
 }
 
 val appModule = module {
-    includes(networkModule, storageModule, platformModule)
+    includes(networkModule, storageModule, notificationModule, platformModule)
 }
 
 fun initKoin(appDeclaration: KoinAppDeclaration = {}) =

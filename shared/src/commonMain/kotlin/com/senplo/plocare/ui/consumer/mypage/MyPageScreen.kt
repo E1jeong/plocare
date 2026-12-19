@@ -24,8 +24,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,8 +41,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.senplo.plocare.auth.AppSession
 import com.senplo.plocare.domain.filter.PurifierDevice
+import com.senplo.plocare.notification.ReplacementReminders
+import com.senplo.plocare.notification.rememberNotificationPermission
+import com.senplo.plocare.ui.components.PloCareConfirmDialog
 import com.senplo.plocare.ui.components.PloCareToggle
 import com.senplo.plocare.ui.consumer.dashboard.AddPurifierSheet
 import com.senplo.plocare.ui.consumer.dashboard.chipTextStyle
@@ -69,6 +75,8 @@ fun MyPageScreen(
     account: AppSession? = null,
     contactStatus: ContactStatus = ContactStatus.MISSING,
     visitSummary: VisitSummary = VisitSummary.None,
+    /** Null when the platform shows no notifications. */
+    reminders: ReplacementReminders? = null,
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
@@ -158,7 +166,9 @@ fun MyPageScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 SectionTitle("이용 • 설정")
-                SettingsCard(onOpenHistory = onOpenHistory, onOpenFaq = onOpenFaq, onOpenInquiry = onOpenInquiry)
+                SettingsCard(onOpenHistory = onOpenHistory, onOpenFaq = onOpenFaq, onOpenInquiry = onOpenInquiry) {
+                    if (account == null) SampleAlertRow() else ReplacementAlertRow(reminders, devices)
+                }
             }
         }
     }
@@ -421,30 +431,18 @@ private fun NavigationRow(title: String, subtitle: String, onClick: () -> Unit) 
     }
 }
 
-// Settings list (79:3664) without its subscription row, because no subscription exists yet. The replacement alert
-// toggle is local state only. The draft's history subtitle also names purchases, which the app does not have.
+// Settings list (79:3664) without its subscription row, because no subscription exists yet. The draft's history subtitle also names purchases, which the app does not have.
 @Composable
 private fun SettingsCard(
     onOpenHistory: () -> Unit,
     onOpenFaq: () -> Unit,
     onOpenInquiry: () -> Unit,
+    alertRow: @Composable () -> Unit,
 ) {
-    var replacementAlert by rememberSaveable { mutableStateOf(false) }
     ListCard {
         NavigationRow(title = "예약 • 교체 이력", subtitle = "방문 예약 • 필터 교체 기록", onClick = onOpenHistory)
         ListDivider()
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RowTexts(title = "교체 알림", subtitle = "교체가 가까울 때 알림 받기", modifier = Modifier.weight(1f))
-            PloCareToggle(
-                checked = replacementAlert,
-                onCheckedChange = { replacementAlert = it },
-                modifier = Modifier.semantics { contentDescription = "교체 알림" },
-            )
-        }
+        alertRow()
         ListDivider()
         NavigationRow(title = "자주 묻는 질문", subtitle = "종류별 Q&A • 먼저 찾아보기", onClick = onOpenFaq)
         ListDivider()
@@ -452,6 +450,76 @@ private fun SettingsCard(
             title = "1:1 문의 • 약관",
             subtitle = "전화 대신 문의 → 답변 또는 담당자 전화(안심번호)",
             onClick = onOpenInquiry,
+        )
+    }
+}
+
+@Composable
+private fun AlertRow(subtitle: String, checked: Boolean?, onCheckedChange: (Boolean) -> Unit = {}) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RowTexts(title = "교체 알림", subtitle = subtitle, modifier = Modifier.weight(1f))
+        if (checked != null) {
+            PloCareToggle(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier.semantics { contentDescription = "교체 알림" },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SampleAlertRow() {
+    var checked by rememberSaveable { mutableStateOf(false) }
+    AlertRow(subtitle = "교체가 가까울 때 알림 받기", checked = checked) { checked = it }
+}
+
+/** The toggle is on only while the phone really shows the notifications. */
+@Composable
+private fun ReplacementAlertRow(reminders: ReplacementReminders?, devices: List<PurifierDevice>) {
+    val permission = rememberNotificationPermission()
+    if (reminders == null || permission == null) {
+        AlertRow(subtitle = "이 기기에서는 아직 알림을 보낼 수 없어요", checked = null)
+        return
+    }
+    val enabled by reminders.enabled.collectAsState()
+    var granted by remember { mutableStateOf(permission.granted) }
+    var settingsDialogOpen by rememberSaveable { mutableStateOf(false) }
+    // The user can change the permission in the system settings.
+    LifecycleResumeEffect(permission) {
+        granted = permission.granted
+        onPauseOrDispose { }
+    }
+    AlertRow(
+        subtitle = if (enabled && !granted) "휴대폰 설정에서 알림이 꺼져 있어요" else "교체 일주일 전과 당일에 알려 드려요",
+        checked = enabled && granted,
+    ) { checked ->
+        if (!checked) {
+            reminders.setEnabled(false, devices)
+        } else {
+            permission.request { allowed ->
+                granted = allowed
+                // Kept on, so that allowing it in the system settings is enough.
+                reminders.setEnabled(true, devices)
+                if (!allowed) settingsDialogOpen = true
+            }
+        }
+    }
+    if (settingsDialogOpen) {
+        PloCareConfirmDialog(
+            title = "알림이 꺼져 있어요",
+            message = "휴대폰 설정에서 플로케어 알림을 허용하면\n교체할 때를 알려 드릴게요",
+            dismissText = "나중에",
+            confirmText = "설정 열기",
+            onDismiss = { settingsDialogOpen = false },
+            onConfirm = {
+                settingsDialogOpen = false
+                permission.openSettings()
+            },
         )
     }
 }

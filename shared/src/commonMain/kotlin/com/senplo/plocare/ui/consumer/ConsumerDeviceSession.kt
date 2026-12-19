@@ -12,6 +12,7 @@ import com.senplo.plocare.navigation.CONSUMER_DEVICE_ID_KEY
 import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.PurifierServer
 import com.senplo.plocare.network.serverFailureMessage
+import com.senplo.plocare.notification.ReplacementReminders
 import com.senplo.plocare.ui.consumer.filtercare.VisitRequestResult
 import com.senplo.plocare.ui.settings.ModelCatalogStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +49,8 @@ class ConsumerDeviceSession(
     now: Instant = Clock.System.now(),
     private val server: PurifierServer? = null,
     accountServer: AccountServer? = null,
+    /** Null on sample data and on platforms without notifications. */
+    val reminders: ReplacementReminders? = null,
     val repository: PurifierRepository = PurifierRepository(
         if (server == null) DashboardFixtures.devices(now, timeZone) else emptyList(),
     ),
@@ -93,6 +96,7 @@ class ConsumerDeviceSession(
         }
         _loadState.value = try {
             repository.setDevices(server.load())
+            reminders?.update(devices.value)
             _now.value = at
             DeviceLoadState.Ready
         } catch (e: ApiException) {
