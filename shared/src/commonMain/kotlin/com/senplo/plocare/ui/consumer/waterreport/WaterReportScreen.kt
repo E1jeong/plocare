@@ -121,7 +121,7 @@ fun WaterReportScreen(
                         .padding(horizontal = 8.dp, vertical = 20.dp),
                 ) {
                     SummaryStat("오늘", litersLabel(chart.todayL), highlight = true, modifier = Modifier.weight(1f))
-                    SummaryStat("14일 평균", litersLabel(chart.averageL), modifier = Modifier.weight(1f))
+                    SummaryStat("14일 평균", averageLitersLabel(chart), modifier = Modifier.weight(1f))
                     SummaryStat("설치 후 누적", lifetimeLitersLabel(device.totalCumulativeL), modifier = Modifier.weight(1f))
                 }
             }
@@ -135,7 +135,7 @@ fun WaterReportScreen(
                     SectionTitle("최근 14일 사용량")
                     UsageChart(
                         dailyUsageL = chart.dailyUsageL,
-                        description = "최근 14일 사용량, 평균 ${litersLabel(chart.averageL)}, 오늘 ${litersLabel(chart.todayL)}",
+                        description = usageChartDescription(chart),
                     )
                 }
                 SavingsCard(

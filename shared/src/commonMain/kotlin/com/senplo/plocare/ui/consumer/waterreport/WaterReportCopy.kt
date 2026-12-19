@@ -3,6 +3,7 @@ package com.senplo.plocare.ui.consumer.waterreport
 import com.senplo.plocare.domain.filter.PricingPolicy
 import com.senplo.plocare.domain.filter.SavingsEstimate
 import com.senplo.plocare.domain.filter.SavingsReportMode
+import com.senplo.plocare.domain.filter.WaterReportChart
 import com.senplo.plocare.domain.filter.formatWaterReportDecimal
 import com.senplo.plocare.ui.consumer.dashboard.formatIntWithComma
 import kotlin.math.abs
@@ -16,8 +17,18 @@ internal fun litersLabel(value: Double): String =
     formatWaterReportDecimal(value).let { if ('.' in it) "${it}L" else "$it.0L" }
 
 /** Figma `1,497L`. */
+internal fun lifetimeLitersLabel(value: Double): String =
+    // Below 10 L a whole number can show less than today's usage next to it.
+    if (value < 10.0) litersLabel(value) else "${formatIntWithComma(value.roundToInt())}L"
 
-internal fun lifetimeLitersLabel(value: Double): String = "${formatIntWithComma(value.roundToInt())}L"
+/** Before the first complete day there is no average to show. */
+internal fun averageLitersLabel(chart: WaterReportChart): String = chart.averageL?.let(::litersLabel) ?: "-"
+
+internal fun usageChartDescription(chart: WaterReportChart): String = listOfNotNull(
+    "최근 14일 사용량",
+    chart.averageL?.let { "평균 ${litersLabel(it)}" },
+    "오늘 ${litersLabel(chart.todayL)}",
+).joinToString(", ")
 
 // Developer-provisional rule (UI-07): Figma shows only `설치 후 1년`.
 internal fun installedForLabel(installedOn: LocalDate, today: LocalDate): String {

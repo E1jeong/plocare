@@ -4,6 +4,7 @@ import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.time.Instant
 
 class WaterReportChartTest {
@@ -18,7 +19,7 @@ class WaterReportChartTest {
         val kitchenChart = buildWaterReportChart(kitchen)
         assertEquals(kitchen.recentDailyUsageL.takeLast(14), kitchenChart.dailyUsageL)
         assertEquals(FilterLifeCalculator.dailyAverage(kitchen.recentDailyUsageL), kitchenChart.averageL)
-        assertEquals(kitchen.dailyAvgL, kitchenChart.averageL, 0.01)
+        assertEquals(kitchen.dailyAvgL, kitchenChart.averageL!!, 0.01)
         assertEquals(kitchen.recentDailyUsageL.last(), kitchenChart.todayL)
         assertEquals(kitchen.recentDailyUsageL.takeLast(14).sum(), kitchenChart.periodSumL, 0.01)
         assertEquals(14, kitchenChart.periodDays)
@@ -39,17 +40,17 @@ class WaterReportChartTest {
 
         assertEquals(List(14) { 4.2 }, chart.dailyUsageL)
         assertEquals(FilterLifeCalculator.dailyAverage(extra), chart.averageL)
-        assertEquals(4.2, chart.averageL, 0.01)
+        assertEquals(4.2, chart.averageL!!, 0.01)
     }
 
     @Test
-    fun emptyUsageFloorsAverageToCalculator() {
+    fun emptyUsageHasNoAverage() {
         val device = DashboardFixtures.kitchenPurifier(today, now).copy(recentDailyUsageL = emptyList())
         val chart = buildWaterReportChart(device)
 
         assertEquals(emptyList(), chart.dailyUsageL)
         // The forecast's 1 L/day floor is not a measured average.
-        assertEquals(0.0, chart.averageL)
+        assertNull(chart.averageL)
         assertEquals(0.0, chart.todayL)
         assertEquals(0, chart.periodDays)
     }

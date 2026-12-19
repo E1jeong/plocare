@@ -5,7 +5,8 @@ import kotlin.math.floor
 
 data class WaterReportChart(
     val dailyUsageL: List<Double>,
-    val averageL: Double,
+    /** Null when no day is complete yet. */
+    val averageL: Double?,
     val todayL: Double,
     val periodSumL: Double,
     val periodDays: Int,
@@ -31,7 +32,7 @@ fun buildWaterReportChart(device: PurifierDevice): WaterReportChart {
     return WaterReportChart(
         dailyUsageL = window,
         // The measured average: the 1 L/day floor of FilterLifeCalculator is only for the replacement forecast.
-        averageL = if (averaged.isEmpty()) 0.0 else averaged.average(),
+        averageL = if (averaged.isEmpty()) null else averaged.average(),
         todayL = window.lastOrNull() ?: 0.0,
         periodSumL = window.sum(),
         periodDays = window.size,

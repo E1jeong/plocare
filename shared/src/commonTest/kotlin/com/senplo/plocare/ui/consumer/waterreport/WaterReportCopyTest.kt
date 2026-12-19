@@ -3,6 +3,7 @@ package com.senplo.plocare.ui.consumer.waterreport
 import com.senplo.plocare.domain.filter.DashboardFixtures
 import com.senplo.plocare.domain.filter.SamplePricingPolicy
 import com.senplo.plocare.domain.filter.SavingsReportMode
+import com.senplo.plocare.domain.filter.WaterReportChart
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -17,6 +18,22 @@ class WaterReportCopyTest {
         assertEquals("5.0L", litersLabel(4.98))
         assertEquals("0.0L", litersLabel(0.0))
         assertEquals("1,497L", lifetimeLitersLabel(1_496.6))
+    }
+
+    @Test
+    fun smallTotalKeepsTheDecimalOfTodaysUsage() {
+        assertEquals("1.3L", lifetimeLitersLabel(1.267))
+        assertEquals("10L", lifetimeLitersLabel(10.2))
+    }
+
+    @Test
+    fun firstDayHasNoAverage() {
+        val firstDay = WaterReportChart(listOf(1.267), averageL = null, todayL = 1.267, periodSumL = 1.267, periodDays = 1)
+        assertEquals("-", averageLitersLabel(firstDay))
+        assertEquals("최근 14일 사용량, 오늘 1.3L", usageChartDescription(firstDay))
+        val later = firstDay.copy(averageL = 4.79)
+        assertEquals("4.8L", averageLitersLabel(later))
+        assertEquals("최근 14일 사용량, 평균 4.8L, 오늘 1.3L", usageChartDescription(later))
     }
 
     @Test
