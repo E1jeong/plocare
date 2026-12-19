@@ -54,6 +54,7 @@ import com.senplo.plocare.ui.components.PloCareConfirmDialog
 import com.senplo.plocare.ui.components.PloCareDateCell
 import com.senplo.plocare.ui.components.PloCareDateCellState
 import com.senplo.plocare.ui.components.PloCareToastHost
+import com.senplo.plocare.ui.components.koreanWeekdays
 import com.senplo.plocare.ui.components.rememberToastState
 import com.senplo.plocare.ui.consumer.RemoteState
 import com.senplo.plocare.ui.consumer.mypage.ContactAddressDraft
@@ -68,8 +69,6 @@ import plocare.shared.generated.resources.ic_back
 import plocare.shared.generated.resources.ic_check
 import plocare.shared.generated.resources.ic_chevron_forward
 import plocare.shared.generated.resources.ic_verified_user
-
-private val WEEKDAY_HEADERS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 // Figma 08 방문 케어 예약 (114:591)
 @Composable
@@ -418,9 +417,16 @@ private fun VisitDateCard(
                 color = colors.Primary,
             )
         }
+        // Figma has English weekdays and no month; the three weeks often reach into the next month.
         Column {
+            Text(
+                text = visitCalendarTitle(days),
+                style = typography.labelLarge,
+                color = colors.TextMain,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            )
             Row(modifier = Modifier.fillMaxWidth()) {
-                WEEKDAY_HEADERS.forEach { label ->
+                koreanWeekdays.forEach { label ->
                     Box(
                         modifier = Modifier.weight(1f).height(41.dp),
                         contentAlignment = Alignment.Center,
@@ -436,7 +442,7 @@ private fun VisitDateCard(
                 ) {
                     week.forEach { date ->
                         PloCareDateCell(
-                            dayText = date.day.toString(),
+                            dayText = visitDayText(date),
                             state = when {
                                 preferences.any { it.date == date } -> PloCareDateCellState.Selected
                                 isVisitDateSelectable(date, today) -> PloCareDateCellState.Active

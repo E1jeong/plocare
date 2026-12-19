@@ -35,6 +35,9 @@ import plocare.shared.generated.resources.Res
 import plocare.shared.generated.resources.ic_page_next
 import plocare.shared.generated.resources.ic_page_prev
 
+/** Monday first, as in every calendar of the app. */
+internal val koreanWeekdays: List<String> = listOf("월", "화", "수", "목", "금", "토", "일")
+
 /** The weeks of the month that starts on [firstDay], Monday first; null fills the days of other months. */
 internal fun monthWeeks(firstDay: LocalDate): List<List<LocalDate?>> {
     val next = firstDay.plus(1, DateTimeUnit.MONTH)
@@ -64,7 +67,7 @@ internal fun PloCareMonthCalendar(selected: LocalDate, range: ClosedRange<LocalD
             MonthArrow(Res.drawable.ic_page_next, "다음 달", enabled = next <= range.endInclusive) { month = next }
         }
         Row(modifier = Modifier.fillMaxWidth()) {
-            listOf("월", "화", "수", "목", "금", "토", "일").forEach { day ->
+            koreanWeekdays.forEach { day ->
                 Text(
                     text = day,
                     style = PloCareTheme.typography.labelMidMedium,

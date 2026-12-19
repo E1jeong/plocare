@@ -21,6 +21,15 @@ class VisitRequestFormTest {
     }
 
     @Test
+    fun calendarNamesItsMonths() {
+        assertEquals("2026년 9월", visitCalendarTitle(visitCalendarDays(thursday)))
+        assertEquals("2026년 9월 ~ 10월", visitCalendarTitle(visitCalendarDays(LocalDate(2026, 9, 21))))
+        assertEquals("2026년 12월 ~ 2027년 1월", visitCalendarTitle(visitCalendarDays(LocalDate(2026, 12, 19))))
+        assertEquals("1/1", visitDayText(LocalDate(2027, 1, 1)))
+        assertEquals("31", visitDayText(LocalDate(2026, 12, 31)))
+    }
+
+    @Test
     fun everyDayFromTomorrowIsSelectable() {
         assertFalse(isVisitDateSelectable(LocalDate(2026, 9, 9), thursday))
         assertFalse(isVisitDateSelectable(thursday, thursday))

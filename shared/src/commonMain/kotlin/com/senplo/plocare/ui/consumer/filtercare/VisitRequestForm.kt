@@ -8,6 +8,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
+import kotlinx.datetime.number
 import kotlinx.datetime.plus
 
 // Sample contact of the demo until the user saves one on the contact/address screen (Figma 11).
@@ -55,6 +56,21 @@ internal fun visitCalendarDays(today: LocalDate, weeks: Int = VISIT_CALENDAR_WEE
     val monday = today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
     return List(weeks * 7) { monday.plus(it, DateTimeUnit.DAY) }
 }
+
+/** `2026년 9월`, `2026년 9월 ~ 10월`, or `2026년 12월 ~ 2027년 1월`. */
+internal fun visitCalendarTitle(days: List<LocalDate>): String {
+    val first = days.first()
+    val last = days.last()
+    val start = "${first.year}년 ${first.month.number}월"
+    return when {
+        first.year != last.year -> "$start ~ ${last.year}년 ${last.month.number}월"
+        first.month != last.month -> "$start ~ ${last.month.number}월"
+        else -> start
+    }
+}
+
+/** The first day of a month names its month: `1/1`. */
+internal fun visitDayText(date: LocalDate): String = if (date.day == 1) "${date.month.number}/1" else date.day.toString()
 
 /** The server takes any day from tomorrow; the center agrees the real date by phone. */
 internal fun isVisitDateSelectable(date: LocalDate, today: LocalDate): Boolean = date > today
