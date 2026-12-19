@@ -46,10 +46,10 @@ internal fun monthWeeks(firstDay: LocalDate): List<List<LocalDate?>> {
     return cells.chunked(7).map { week -> week + List(7 - week.size) { null } }
 }
 
-/** One month at a time, with only the days of [range] selectable. */
+/** One month at a time, with only the days of [range] selectable. Without a selection it opens at the end of [range]. */
 @Composable
-internal fun PloCareMonthCalendar(selected: LocalDate, range: ClosedRange<LocalDate>, onSelect: (LocalDate) -> Unit) {
-    var month by remember { mutableStateOf(LocalDate(selected.year, selected.month, 1)) }
+internal fun PloCareMonthCalendar(selected: LocalDate?, range: ClosedRange<LocalDate>, onSelect: (LocalDate) -> Unit) {
+    var month by remember { mutableStateOf((selected ?: range.endInclusive).let { LocalDate(it.year, it.month, 1) }) }
     val previous = month.minus(1, DateTimeUnit.DAY)
     val next = month.plus(1, DateTimeUnit.MONTH)
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -3,6 +3,7 @@ package com.senplo.plocare.network
 import com.senplo.plocare.domain.filter.FilterType
 import com.senplo.plocare.domain.filter.ManagementType
 import kotlinx.coroutines.delay
+import kotlinx.datetime.LocalDate
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -25,6 +26,8 @@ data class PurifierSetupInput(
     val filters: List<PurifierSetupFilter>?,
     /** New cycles by filter ID when the management type of a registered purifier changes; null clears a cycle. */
     val newCycles: Map<String, Int?> = emptyMap(),
+    /** Day the current filters started; null for today. The server takes it only for a new purifier. */
+    val installedOn: LocalDate? = null,
 )
 
 /** The sensor did not register with the server in time, or its claim token expired. */
@@ -44,8 +47,8 @@ class PurifierSetup(
     /**
      * Registers the purifier, or updates [purifierId] when it exists, and returns its ID. The server cannot
      * change a model, so going back to another model in the same wizard run replaces the purifier that the run
-     * registered; that purifier has no sensor or usage yet. So does another management type of a catalog model,
-     * because the server picks the filters only when it registers the purifier.
+     * registered; that purifier has no sensor or usage yet. So do another management type of a catalog model and
+     * another start day, because the server sets the filters only when it registers the purifier.
      */
     suspend fun save(purifierId: String?, input: PurifierSetupInput): String {
         if (purifierId != null) {
@@ -54,6 +57,7 @@ class PurifierSetup(
         }
         created?.let { (id, earlier) ->
             val sameFilters = earlier.modelCode == input.modelCode && earlier.filters == input.filters &&
+                earlier.installedOn == input.installedOn &&
                 (input.filters != null || earlier.managementType == input.managementType)
             if (sameFilters) {
                 if (earlier != input) update(id, input)
@@ -69,6 +73,7 @@ class PurifierSetup(
                 nickname = input.nickname?.trim()?.takeIf { it.isNotEmpty() },
                 modelCode = input.modelCode,
                 prvPressureCkgfCm2 = input.pressureKgf?.let(::prvPressureCkgf),
+                installedOn = input.installedOn,
                 filters = input.filters?.map {
                     FilterInput(
                         stage = it.stage,

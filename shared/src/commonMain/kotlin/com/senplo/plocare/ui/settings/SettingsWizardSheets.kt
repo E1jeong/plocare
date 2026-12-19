@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -49,9 +51,12 @@ import com.senplo.plocare.ui.components.PloCareButtonSize
 import com.senplo.plocare.ui.components.PloCareButtonVariant
 import com.senplo.plocare.ui.components.PloCareCheckMark
 import com.senplo.plocare.ui.components.PloCareCheckboxStyle
+import com.senplo.plocare.ui.components.PloCareMonthCalendar
 import com.senplo.plocare.ui.components.PloCareTextField
+import com.senplo.plocare.ui.consumer.filtercare.replacementDayLabel
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
+import kotlinx.datetime.LocalDate
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
 import plocare.shared.generated.resources.ic_check_thin
@@ -137,6 +142,58 @@ internal fun ManagementSheet(
     onSelect = onSelect,
 )
 
+private enum class LastReplacementOption(val label: String) {
+    NEW("새 정수기예요"),
+    DATE("날짜를 골라요"),
+    UNKNOWN("잘 모르겠어요"),
+}
+
+/** No draft yet: asks when the filters were last replaced, with the calendar of the replacement record. */
+@Composable
+internal fun LastReplacementSheet(
+    initial: LastReplacement?,
+    today: LocalDate,
+    onDismiss: () -> Unit,
+    onSelect: (LastReplacement) -> Unit,
+) {
+    var date by remember { mutableStateOf((initial as? LastReplacement.On)?.date) }
+    OptionSheet(
+        title = "마지막으로 필터를 교체한 날",
+        subtitle = "대략적인 날짜도 괜찮아요. 교체할 날을 이 날부터 계산해요",
+        options = LastReplacementOption.entries,
+        label = { it.label },
+        caption = {
+            when (it) {
+                LastReplacementOption.NEW -> "오늘부터 계산해요"
+                LastReplacementOption.DATE -> date?.let { day -> replacementDayLabel(day, today) } ?: "달력에서 골라 주세요"
+                LastReplacementOption.UNKNOWN -> "오늘부터 계산해요 • 실제보다 늦게 알려 드릴 수 있어요"
+            }
+        },
+        initial = when (initial) {
+            null -> null
+            LastReplacement.NewPurifier -> LastReplacementOption.NEW
+            is LastReplacement.On -> LastReplacementOption.DATE
+            LastReplacement.Unknown -> LastReplacementOption.UNKNOWN
+        },
+        onDismiss = onDismiss,
+        isReady = { it != LastReplacementOption.DATE || date != null },
+        detail = { option ->
+            if (option == LastReplacementOption.DATE) {
+                PloCareMonthCalendar(selected = date, range = lastReplacementRange(today)) { date = it }
+            }
+        },
+        onSelect = { option ->
+            onSelect(
+                when (option) {
+                    LastReplacementOption.NEW -> LastReplacement.NewPurifier
+                    LastReplacementOption.DATE -> LastReplacement.On(checkNotNull(date))
+                    LastReplacementOption.UNKNOWN -> LastReplacement.Unknown
+                },
+            )
+        },
+    )
+}
+
 @Composable
 private fun <T : Any> OptionSheet(
     title: String,
@@ -147,6 +204,10 @@ private fun <T : Any> OptionSheet(
     onDismiss: () -> Unit,
     onSelect: (T) -> Unit,
     caption: (T) -> String? = { null },
+    /** False while the chosen option still needs an answer in its [detail]. */
+    isReady: (T) -> Boolean = { true },
+    /** Shown right below the chosen option. */
+    detail: @Composable (T) -> Unit = {},
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
@@ -154,7 +215,10 @@ private fun <T : Any> OptionSheet(
 
     WizardSheet(title = title, subtitle = subtitle, onDismiss = onDismiss) {
         Column(
-            modifier = Modifier.selectableGroup(),
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             options.forEach { option ->
@@ -193,13 +257,14 @@ private fun <T : Any> OptionSheet(
                         )
                     }
                 }
+                if (isSelected) detail(option)
             }
         }
         PloCareButton(
             text = "선택 완료",
             onClick = { selected?.let(onSelect) },
             size = PloCareButtonSize.Large,
-            enabled = selected != null,
+            enabled = selected?.let(isReady) == true,
             modifier = Modifier.fillMaxWidth(),
         )
     }

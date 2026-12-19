@@ -65,6 +65,7 @@ import com.senplo.plocare.navigation.NEW_PURIFIER_ID
 import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.CreateClaimResponse
 import com.senplo.plocare.network.PurifierSetup
+import com.senplo.plocare.network.serverToday
 import com.senplo.plocare.sensor.SensorLabel
 import com.senplo.plocare.sensor.scanSensors
 import com.senplo.plocare.sensor.sensorBleSupported
@@ -152,6 +153,7 @@ internal fun SettingsWizard(
     var scanGuideOpen by rememberSaveable { mutableStateOf(initialScanGuideOpen) }
     var pressureSheetOpen by rememberSaveable { mutableStateOf(false) }
     var managementSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var lastReplacementSheetOpen by rememberSaveable { mutableStateOf(false) }
     var purifierId by remember { mutableStateOf(context.deviceId.takeIf { it != NEW_PURIFIER_ID }) }
     var nearbySheetOpen by rememberSaveable { mutableStateOf(false) }
     var wifiSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -386,6 +388,7 @@ internal fun SettingsWizard(
                         draft = draft,
                         onPressureClick = { pressureSheetOpen = true },
                         onManagementClick = { managementSheetOpen = true },
+                        onLastReplacementClick = { lastReplacementSheetOpen = true },
                     )
                     draft.step == SettingsStep.SENSOR -> ScanStepContent(
                         title = "센서 연결",
@@ -515,6 +518,18 @@ internal fun SettingsWizard(
         )
     }
 
+    if (lastReplacementSheetOpen) {
+        LastReplacementSheet(
+            initial = draft.lastReplacement,
+            today = remember { serverToday() },
+            onDismiss = { lastReplacementSheetOpen = false },
+            onSelect = { answer ->
+                lastReplacementSheetOpen = false
+                draft = draft.copy(lastReplacement = answer)
+            },
+        )
+    }
+
     if (nearbySheetOpen) {
         NearbySensorPicker(
             // A running search may be replaced by another sensor; nothing else runs on step 2.
@@ -635,6 +650,7 @@ private fun ColumnScope.PurifierStepContent(
     draft: SettingsDraft,
     onPressureClick: () -> Unit,
     onManagementClick: () -> Unit,
+    onLastReplacementClick: () -> Unit,
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
@@ -646,6 +662,7 @@ private fun ColumnScope.PurifierStepContent(
         }
         // Asked here only when the model is known already; otherwise step 3 asks after the model.
         if (!draft.serverSetup || draft.asksManagement()) ManagementField(draft, onManagementClick)
+        if (draft.asksLastReplacement) LastReplacementField(draft.lastReplacement, onLastReplacementClick)
     }
     Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(colors.Black10))
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -685,6 +702,20 @@ private fun ManagementField(draft: SettingsDraft, onClick: () -> Unit) {
             onClick = onClick,
         )
         HelpText("관리 유형에 따라 필터 교체 주기가 달라져요")
+    }
+}
+
+/** In-house field: without it a purifier in use would count its filters as new. */
+@Composable
+private fun LastReplacementField(answer: LastReplacement?, onClick: () -> Unit) {
+    FieldGroup(label = "마지막 필터 교체일 (선택)") {
+        SelectBox(
+            label = "마지막 필터 교체일",
+            value = answer?.let { lastReplacementLabel(it, serverToday()) },
+            placeholder = "쓰던 정수기면 골라 주세요",
+            onClick = onClick,
+        )
+        HelpText("비워 두면 오늘 교체한 것으로 계산해요")
     }
 }
 

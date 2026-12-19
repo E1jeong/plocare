@@ -100,6 +100,8 @@ data class CreatePurifierRequest(
     val nickname: String? = null,
     @SerialName("model_code") val modelCode: String? = null,
     @SerialName("prv_pressure_ckgf_cm2") val prvPressureCkgfCm2: Int? = null,
+    /** The filters start on this day; today when left out. */
+    @SerialName("installed_on") val installedOn: LocalDate? = null,
     val filters: List<FilterInput>? = null,
 )
 

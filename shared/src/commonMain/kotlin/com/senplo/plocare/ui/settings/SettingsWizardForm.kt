@@ -26,6 +26,10 @@ import com.senplo.plocare.sensor.WifiFailure
 import com.senplo.plocare.sensor.WifiSetupException
 import com.senplo.plocare.sensor.isValidModelCode
 import com.senplo.plocare.sensor.parseSensorLabel
+import com.senplo.plocare.ui.consumer.filtercare.replacementDayLabel
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 
 /** Figma 4-step wizard (user decision 2026-11-19): 79:2246 → 79:3086 → 79:3305 / 94:4155 → 94:4460. */
 internal enum class SettingsStep(val title: String) {
@@ -140,6 +144,24 @@ internal fun managementLabel(type: ManagementType): String = when (type) {
     ManagementType.VISIT -> "방문관리 • 주기를 몰라요"
 }
 
+/** Answer to when the filters of a new purifier were last replaced; only a known day differs from today. */
+internal sealed interface LastReplacement {
+    data object NewPurifier : LastReplacement
+
+    data class On(val date: LocalDate) : LastReplacement
+
+    data object Unknown : LastReplacement
+}
+
+/** Filter cycles end after 24 months at most, so an older day changes nothing. */
+internal fun lastReplacementRange(today: LocalDate): ClosedRange<LocalDate> = today.minus(3, DateTimeUnit.YEAR)..today
+
+internal fun lastReplacementLabel(answer: LastReplacement, today: LocalDate): String = when (answer) {
+    LastReplacement.NewPurifier -> "새 정수기 • 오늘부터 계산"
+    is LastReplacement.On -> replacementDayLabel(answer.date, today)
+    LastReplacement.Unknown -> "잘 모름 • 오늘부터 계산"
+}
+
 internal data class SettingsDraft(
     val step: SettingsStep = SettingsStep.PURIFIER,
     /** Chosen in the pressure sheet; null until the user picks one. */
@@ -165,7 +187,12 @@ internal data class SettingsDraft(
     val purifier: PurifierDevice? = null,
     /** The server confirmed the sensor of this purifier. */
     val registered: Boolean = false,
+    /** Optional; the filters start today without an answer. */
+    val lastReplacement: LastReplacement? = null,
 )
+
+/** A registered purifier has its own filter dates, which replacement records change. */
+internal val SettingsDraft.asksLastReplacement: Boolean get() = serverSetup && purifier == null
 
 internal val SettingsDraft.knownModel: PurifierModelChoice? get() = model ?: plannedModel?.choice
 
@@ -528,6 +555,7 @@ internal fun SettingsDraft.setupInput(nickname: String): PurifierSetupInput? {
             model.filters.map { PurifierSetupFilter(it.stage, it.name, it.type, it.ratedCapacityL, it.cycleMonths) }
         },
         newCycles = newCycles(type),
+        installedOn = (lastReplacement as? LastReplacement.On)?.date?.takeIf { asksLastReplacement },
     )
 }
 

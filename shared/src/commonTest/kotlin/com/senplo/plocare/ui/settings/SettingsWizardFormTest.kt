@@ -251,6 +251,14 @@ class SettingsWizardFormTest {
         assertEquals(4, input.filters?.size)
         assertNull(assertNotNull(connected.setupInput("")).nickname)
 
+        // Only a known day is sent; the server starts the filters today otherwise.
+        assertTrue(connected.asksLastReplacement)
+        assertNull(input.installedOn)
+        assertNull(connected.copy(lastReplacement = LastReplacement.NewPurifier).setupInput("")?.installedOn)
+        assertNull(connected.copy(lastReplacement = LastReplacement.Unknown).setupInput("")?.installedOn)
+        val october = LocalDate(2026, 10, 3)
+        assertEquals(october, connected.copy(lastReplacement = LastReplacement.On(october)).setupInput("")?.installedOn)
+
         val online = connected.copy(step = SettingsStep.NETWORK).accept(SensorRequest.Wifi("Home", "pw"))
         assertFalse(online.canAdvance())
         assertFalse(online.isComplete())
@@ -264,10 +272,21 @@ class SettingsWizardFormTest {
     }
 
     @Test
+    fun lastReplacementEndsTodayAndShowsItsDay() {
+        val today = LocalDate(2026, 12, 19)
+        val range = lastReplacementRange(today)
+        assertEquals(today, range.endInclusive)
+        assertEquals(LocalDate(2023, 12, 19), range.start)
+        assertEquals("10월 3일", lastReplacementLabel(LastReplacement.On(LocalDate(2026, 10, 3)), today))
+        assertEquals("잘 모름 • 오늘부터 계산", lastReplacementLabel(LastReplacement.Unknown, today))
+    }
+
+    @Test
     fun registeredPurifierPrefillsTheWizardAndKeepsItsModel() {
         val device = DashboardFixtures.kitchenPurifier(LocalDate(2026, 12, 19), Instant.parse("2026-12-19T03:00:00Z"))
             .copy(managementType = ManagementType.SELF, prvPressureKgf = 2.5, sensors = listOf(PurifierSensor("s1", "84C7BBE0EFF4")))
         val draft = serverSettingsDraft(device)
+        assertFalse(draft.asksLastReplacement)
         assertEquals(PressureOption.KGF_2_5, draft.pressure)
         assertEquals(ManagementType.SELF, draft.management)
         assertEquals("A-IN900", draft.model?.modelName)

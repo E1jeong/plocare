@@ -284,6 +284,10 @@ class PloCareApiTest {
         assertTrue("filters" !in server.bodies.getValue("POST /v1/purifiers"))
         catalogSetup.save(null, input.copy(filters = null, managementType = ManagementType.SELF))
         assertEquals(2, server.calls.count { it == "DELETE /v1/purifiers/p1" })
+        // It sets the start day of the filters only then, too.
+        catalogSetup.save(null, input.copy(filters = null, managementType = ManagementType.SELF, installedOn = LocalDate(2026, 10, 3)))
+        assertEquals(3, server.calls.count { it == "DELETE /v1/purifiers/p1" })
+        assertTrue("\"installed_on\":\"2026-10-03\"" in server.bodies.getValue("POST /v1/purifiers"))
         PurifierSetup(server.api).save("p1", input.copy(newCycles = mapOf("f1" to 6, "f2" to null)))
         assertEquals(
             """{"management_type":"visit_2m","prv_pressure_ckgf_cm2":200,""" +
