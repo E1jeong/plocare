@@ -125,7 +125,8 @@ internal fun FilterReplacementSheet(
     confirming?.let { targets ->
         PloCareConfirmDialog(
             title = "이 필터를 교체했나요?",
-            message = replacementConfirmMessage(targets),
+            target = replacementTargets(targets),
+            message = "오늘 교체한 것으로 기록해요.\n기록한 뒤에는 되돌릴 수 없어요",
             confirmText = "기록하기",
             busy = busy,
             onDismiss = { confirming = null },

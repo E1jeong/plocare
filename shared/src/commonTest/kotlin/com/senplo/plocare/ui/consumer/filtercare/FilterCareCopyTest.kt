@@ -7,7 +7,6 @@ import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class FilterCareCopyTest {
     private val today = LocalDate(2026, 11, 19)
@@ -58,9 +57,8 @@ class FilterCareCopyTest {
 
     @Test
     fun confirmationNamesEveryFilterInStageOrder() {
-        val message = replacementConfirmMessage(listOf(sample(id = "b", stage = 2), sample(id = "a", stage = 1)))
-        assertTrue(message.startsWith("1단 세디먼트\n2단 세디먼트\n"))
-        assertTrue("되돌릴 수 없어요" in message)
+        val filters = listOf(sample(id = "b", stage = 2), sample(id = "a", stage = 1))
+        assertEquals("1단 세디먼트\n2단 세디먼트", replacementTargets(filters))
     }
 
     @Test

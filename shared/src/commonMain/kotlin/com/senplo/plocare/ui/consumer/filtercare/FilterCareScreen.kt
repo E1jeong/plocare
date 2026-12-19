@@ -292,7 +292,7 @@ private fun ReplacementRecordCard(onRecordReplacement: () -> Unit) {
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = "필터를 직접 바꿨나요?", style = typography.bodyLarge, color = colors.TextMain)
-            Text(text = "기록하면 사용량을 0부터 다시 계산해요", style = typography.labelMidMedium, color = colors.Black50Muted)
+            Text(text = "사용량을 0부터 다시 계산해요", style = typography.labelMidMedium, color = colors.Black50Muted)
         }
         PloCareButton(
             text = "교체했어요",

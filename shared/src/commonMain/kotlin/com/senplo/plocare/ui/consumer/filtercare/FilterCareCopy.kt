@@ -26,9 +26,8 @@ internal fun filterChoiceUsage(filter: FilterSnapshot): String =
     "${usagePercentLabel(filter)} 사용 • ${replacementBadge(filter)}"
 
 /** The record cannot be undone, so the confirmation names every filter in it. */
-internal fun replacementConfirmMessage(filters: List<FilterSnapshot>): String =
-    filters.sortedBy { it.stage }.joinToString("\n") { filterTitle(it) } +
-        "\n\n오늘 교체한 것으로 기록해요.\n기록한 뒤에는 되돌릴 수 없어요"
+internal fun replacementTargets(filters: List<FilterSnapshot>): String =
+    filters.sortedBy { it.stage }.joinToString("\n") { filterTitle(it) }
 
 /** Figma 74:721: `11월 10일(화) 도달 예상` this year, `2027년 4월 8일 교환주기 만료` in another year. */
 internal fun filterStatusDateLabel(filter: FilterSnapshot, today: LocalDate): String {

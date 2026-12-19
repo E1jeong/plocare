@@ -47,6 +47,8 @@ internal fun PloCareConfirmDialog(
     onDismiss: () -> Unit,
     dismissText: String = "취소",
     confirmVariant: PloCareButtonVariant = PloCareButtonVariant.Primary,
+    /** What the action applies to, set off above the [message]. */
+    target: String? = null,
     /** Both buttons wait while the confirmed action runs. */
     busy: Boolean = false,
 ) {
@@ -74,6 +76,15 @@ internal fun PloCareConfirmDialog(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { heading() },
                 )
+                if (target != null) {
+                    Text(
+                        text = target,
+                        style = typography.bodyLarge,
+                        color = colors.Primary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(vertical = 6.dp),
+                    )
+                }
                 Text(
                     text = message,
                     style = typography.labelMidMedium,
