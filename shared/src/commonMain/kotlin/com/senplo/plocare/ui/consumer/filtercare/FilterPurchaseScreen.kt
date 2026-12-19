@@ -72,7 +72,8 @@ fun FilterPurchaseScreen(
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     val initialSelected = remember(preselectedFilterIds, snapshot.filters) {
-        preselectedFilterIds.ifEmpty { snapshot.filters.filter { it.showReplacementRequest }.map { it.id } }
+        preselectedFilterIds.filter { id -> snapshot.filters.any { it.id == id } }
+            .ifEmpty { snapshot.filters.filter { it.showReplacementRequest }.map { it.id } }
     }
     var selectedFilterIds by rememberSaveable { mutableStateOf(initialSelected) }
     var mode by rememberSaveable { mutableStateOf(FilterSupplyMode.SUBSCRIPTION) }

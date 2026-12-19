@@ -13,6 +13,7 @@ import com.senplo.plocare.domain.filter.buildWaterReportChart
 import com.senplo.plocare.domain.filter.buildWaterReportHistory
 import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
 import com.senplo.plocare.ui.consumer.DeviceLoadState
+import com.senplo.plocare.ui.consumer.FILTERS_CHANGED_MESSAGE
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -191,6 +192,48 @@ class PloCareApiTest {
         assertEquals(1, session.devices.value.size)
         assertNull(session.removeDevice("p1"))
         assertEquals(emptyList(), session.devices.value)
+    }
+
+    @Test
+    fun replacementIsRecordedOnceAndAConflictReadsThePurifierAgain() = runTest {
+        val replaced = PURIFIER.replace("\"f1\"", "\"f2\"").replace("\"baseline_ml\":2000", "\"baseline_ml\":12500")
+        val server = FakeServer()
+        server.on("GET /v1/purifiers", Answer(200, "[$PURIFIER]"), Answer(200, "[$replaced]"))
+        server.on("GET /v1/purifiers/p1/usage", Answer(200, USAGE))
+        server.on("GET /v1/purifiers/p1/replacements", Answer(200, "[]"), Answer(200, HISTORY))
+        server.on("POST /v1/purifiers/p1/replacements", Answer(500), Answer(201, replaced), Answer(409))
+        val session = ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api))
+        session.refresh()
+
+        // A failure records nothing.
+        assertNotNull(session.replaceFilters(listOf("f1")))
+        assertEquals("f1", session.selectedDevice().filters.single().id)
+        assertEquals(1, server.calls.count { it == "GET /v1/purifiers" })
+
+        assertNull(session.replaceFilters(listOf("f1")))
+        assertEquals("""{"filter_ids":["f1"]}""", server.bodies["POST /v1/purifiers/p1/replacements"])
+        assertEquals("f2", session.selectedDevice().filters.single().id)
+        assertEquals(12.5, session.selectedDevice().filters.single().baselineL)
+        assertEquals(1, session.selectedDevice().replacementHistory.size)
+
+        assertEquals(FILTERS_CHANGED_MESSAGE, session.replaceFilters(listOf("f1")))
+        assertEquals(3, server.calls.count { it == "GET /v1/purifiers" })
+        assertEquals(1, session.selectedDevice().replacementHistory.size)
+    }
+
+    @Test
+    fun recordedReplacementShowsEvenWhenTheRefreshFails() = runTest {
+        val server = FakeServer()
+        server.on("GET /v1/purifiers", Answer(200, "[$PURIFIER]"), Answer(500))
+        server.on("GET /v1/purifiers/p1/usage", Answer(200, USAGE))
+        server.on("GET /v1/purifiers/p1/replacements", Answer(200, "[]"))
+        server.on("POST /v1/purifiers/p1/replacements", Answer(201, PURIFIER))
+        val session = ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api))
+        session.refresh()
+
+        assertNull(session.replaceFilters(listOf("f1")))
+        assertEquals(12.5, session.selectedDevice().filters.single().baselineL)
+        assertEquals("1단 세디먼트", buildWaterReportHistory(session.selectedDevice()).single().title)
     }
 
     @Test

@@ -20,6 +20,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +42,8 @@ import com.senplo.plocare.domain.filter.SamplePricingPolicy
 import com.senplo.plocare.ui.components.PloCareButton
 import com.senplo.plocare.ui.components.PloCareButtonSize
 import com.senplo.plocare.ui.components.PloCareButtonVariant
+import com.senplo.plocare.ui.components.PloCareToastHost
+import com.senplo.plocare.ui.components.rememberToastState
 import com.senplo.plocare.ui.consumer.dashboard.HeaderChip
 import com.senplo.plocare.ui.consumer.dashboard.chipTextStyle
 import com.senplo.plocare.ui.consumer.dashboard.usagePercentLabel
@@ -56,13 +62,57 @@ fun FilterCareScreen(
     onBookVisit: (List<String>) -> Unit = {},
     onOpenPurchase: (List<String>) -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    /** Records a self-replacement and returns a message when nothing was recorded. */
+    onRecordReplacement: suspend (filterIds: List<String>) -> String? = { null },
     pricingPolicy: PricingPolicy = SamplePricingPolicy(),
+) {
+    // A replaced filter has a new ID, so an old target can be gone.
+    val targetIds = preselectedFilterIds.filter { id -> snapshot.filters.any { it.id == id } }.ifEmpty {
+        snapshot.filters.filter { it.showReplacementRequest }.map { it.id }
+    }
+    var replacementSheetOpen by rememberSaveable { mutableStateOf(false) }
+    val toast = rememberToastState()
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        FilterCareContent(
+            snapshot = snapshot,
+            pricingPolicy = pricingPolicy,
+            onOpenSettings = onOpenSettings,
+            onOpenPurchase = { onOpenPurchase(targetIds) },
+            onBookVisit = { onBookVisit(targetIds) },
+            onRecordReplacement = { replacementSheetOpen = true },
+        )
+        PloCareToastHost(
+            state = toast,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 30.dp),
+        )
+    }
+
+    if (replacementSheetOpen) {
+        FilterReplacementSheet(
+            filters = snapshot.filters,
+            preselectedFilterIds = targetIds,
+            onDismiss = { replacementSheetOpen = false },
+            onRecord = onRecordReplacement,
+            onRecorded = {
+                replacementSheetOpen = false
+                toast.show("필터 교체를 기록했어요")
+            },
+        )
+    }
+}
+
+@Composable
+private fun FilterCareContent(
+    snapshot: DashboardSnapshot,
+    pricingPolicy: PricingPolicy,
+    onOpenSettings: () -> Unit,
+    onOpenPurchase: () -> Unit,
+    onBookVisit: () -> Unit,
+    onRecordReplacement: () -> Unit,
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
-    val targetIds = preselectedFilterIds.ifEmpty {
-        snapshot.filters.filter { it.showReplacementRequest }.map { it.id }
-    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Header (74:851)
@@ -96,8 +146,9 @@ fun FilterCareScreen(
             // Shown again after the 2026-11-19 hide (user decision 2026-12-04).
             ReplacementMethodSection(
                 pricingPolicy = pricingPolicy,
-                onOpenPurchase = { onOpenPurchase(targetIds) },
-                onBookVisit = { onBookVisit(targetIds) },
+                onOpenPurchase = onOpenPurchase,
+                onBookVisit = onBookVisit,
+                onRecordReplacement = onRecordReplacement,
             )
             FilterStatusSection(snapshot = snapshot)
         }
@@ -177,6 +228,7 @@ private fun ReplacementMethodSection(
     pricingPolicy: PricingPolicy,
     onOpenPurchase: () -> Unit,
     onBookVisit: () -> Unit,
+    onRecordReplacement: () -> Unit,
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
@@ -207,6 +259,7 @@ private fun ReplacementMethodSection(
                 modifier = Modifier.weight(1f),
             )
         }
+        ReplacementRecordCard(onRecordReplacement)
         // Subscription line (77:1571)
         Box(
             modifier = Modifier
@@ -221,6 +274,32 @@ private fun ReplacementMethodSection(
                 color = colors.Primary,
             )
         }
+    }
+}
+
+/** Entry to [FilterReplacementSheet]; Figma has no frame for recording a replacement the user made. */
+@Composable
+private fun ReplacementRecordCard(onRecordReplacement: () -> Unit) {
+    val colors = PloCareColor
+    val typography = PloCareTheme.typography
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.White, RoundedCornerShape(12.dp))
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = "필터를 직접 바꿨나요?", style = typography.bodyLarge, color = colors.TextMain)
+            Text(text = "기록하면 사용량을 0부터 다시 계산해요", style = typography.labelMidMedium, color = colors.Black50Muted)
+        }
+        PloCareButton(
+            text = "교체했어요",
+            onClick = onRecordReplacement,
+            size = PloCareButtonSize.Small,
+            variant = PloCareButtonVariant.Secondary,
+        )
     }
 }
 

@@ -78,6 +78,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
                 onSelectDevice = session::select,
                 onRefreshTelemetry = { session.refresh() },
                 onRemoveDevice = session::removeDevice,
+                onRecordReplacement = session::replaceFilters,
                 loadState = loadState,
                 onAddPurifier = if (api == null) null else navController::openNewPurifier,
                 account = account,

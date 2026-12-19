@@ -54,6 +54,7 @@ fun ConsumerMainScreen(
     onSelectDevice: (String) -> Unit,
     onRefreshTelemetry: suspend () -> Unit,
     onRemoveDevice: suspend (String) -> String?,
+    onRecordReplacement: suspend (filterIds: List<String>) -> String?,
     loadState: DeviceLoadState = DeviceLoadState.Ready,
     /** Starts the settings wizard for a new purifier; null on sample data. */
     onAddPurifier: ((nickname: String) -> Unit)? = null,
@@ -118,6 +119,12 @@ fun ConsumerMainScreen(
                         onBookVisit = onBookVisit,
                         onOpenPurchase = onOpenPurchase,
                         onOpenSettings = onOpenSettings,
+                        onRecordReplacement = { filterIds ->
+                            val failure = onRecordReplacement(filterIds)
+                            // The replaced filters are no longer what the user came here to replace.
+                            if (failure == null) onFilterCareTargetIdsChange(emptyList())
+                            failure
+                        },
                     )
                 }
                 ConsumerTabItem.WATER_REPORT -> if (snapshot == null) {

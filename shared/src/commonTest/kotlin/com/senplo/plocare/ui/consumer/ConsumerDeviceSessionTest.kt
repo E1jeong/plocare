@@ -12,6 +12,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Instant
 
 class ConsumerDeviceSessionTest {
@@ -28,7 +29,7 @@ class ConsumerDeviceSessionTest {
         assertEquals(DashboardFixtures.OFFICE_ID, handle[CONSUMER_DEVICE_ID_KEY])
         assertEquals(DashboardFixtures.OFFICE_ID, session.selectedDevice().id)
 
-        session.replaceSelectedFilter("office-1")
+        assertNull(session.replaceFilters(listOf("office-1")))
         val office = session.devices.value.single { it.id == DashboardFixtures.OFFICE_ID }
         val kitchen = session.devices.value.single { it.id == DashboardFixtures.KITCHEN_ID }
         assertEquals(office.totalCumulativeL, office.filters.single { it.id == "office-1" }.baselineL)

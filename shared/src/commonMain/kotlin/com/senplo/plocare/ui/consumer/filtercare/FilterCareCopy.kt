@@ -3,6 +3,7 @@ package com.senplo.plocare.ui.consumer.filtercare
 import com.senplo.plocare.domain.filter.FilterSnapshot
 import com.senplo.plocare.domain.filter.ReplacementReason
 import com.senplo.plocare.ui.consumer.dashboard.NO_SCHEDULE_LABEL
+import com.senplo.plocare.ui.consumer.dashboard.filterTitle
 import com.senplo.plocare.ui.consumer.dashboard.formatIntWithComma
 import com.senplo.plocare.ui.consumer.dashboard.formatKoreanMonthDay
 import com.senplo.plocare.ui.consumer.dashboard.formatKoreanWeekday
@@ -23,6 +24,11 @@ internal fun replacementBadge(filter: FilterSnapshot): String =
 /** `98% 사용 • D-12` under a filter the user can choose. */
 internal fun filterChoiceUsage(filter: FilterSnapshot): String =
     "${usagePercentLabel(filter)} 사용 • ${replacementBadge(filter)}"
+
+/** The record cannot be undone, so the confirmation names every filter in it. */
+internal fun replacementConfirmMessage(filters: List<FilterSnapshot>): String =
+    filters.sortedBy { it.stage }.joinToString("\n") { filterTitle(it) } +
+        "\n\n오늘 교체한 것으로 기록해요.\n기록한 뒤에는 되돌릴 수 없어요"
 
 /** Figma 74:721: `11월 10일(화) 도달 예상` this year, `2027년 4월 8일 교환주기 만료` in another year. */
 internal fun filterStatusDateLabel(filter: FilterSnapshot, today: LocalDate): String {

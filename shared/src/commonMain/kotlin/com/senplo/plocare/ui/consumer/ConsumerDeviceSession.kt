@@ -30,6 +30,11 @@ sealed interface DeviceLoadState {
     data class Failed(val message: String) : DeviceLoadState
 }
 
+/** The server's answer when a filter to replace is no longer installed. */
+private const val FILTER_NOT_CURRENT = 409
+
+internal const val FILTERS_CHANGED_MESSAGE = "필터 정보가 바뀌어 다시 불러왔어요. 확인한 뒤 다시 기록해 주세요."
+
 /** With a [server] the purifiers come from it; without one the session runs on the sample purifiers. */
 class ConsumerDeviceSession(
     private val savedStateHandle: SavedStateHandle,
@@ -92,19 +97,32 @@ class ConsumerDeviceSession(
         }
     }
 
-    /** No screen calls this yet: the approved design has no self-replacement entry. */
-    suspend fun replaceSelectedFilter(filterId: String) {
-        if (server != null) {
-            server.replaceFilters(selectedDevice().id, listOf(filterId))
+    /**
+     * Records that the user replaced these filters of the selected purifier today; the record cannot be undone.
+     * Returns a message when nothing was recorded.
+     */
+    suspend fun replaceFilters(filterIds: List<String>): String? {
+        val deviceId = selectedDevice().id
+        try {
+            server?.replaceFilters(deviceId, filterIds)
+        } catch (e: ApiException) {
+            if ((e as? ApiException.Status)?.code != FILTER_NOT_CURRENT) return e.serverFailureMessage()
+            // A chosen filter was already replaced, e.g. on another phone or by a request whose answer was lost.
             refresh()
-            return
+            return (loadState.value as? DeviceLoadState.Failed)?.message ?: FILTERS_CHANGED_MESSAGE
         }
-        repository.recordReplacement(
-            selectedDevice().id,
-            listOf(filterId),
-            Clock.System.now().toLocalDateTime(timeZone).date,
-            ReplacementSource.SELF,
-        )
+        // Shows the replacement even when the refresh, which brings the new filter IDs, fails. A refresh that ran
+        // meanwhile can have brought them already.
+        if (repository.device(deviceId)?.filters.orEmpty().map { it.id }.containsAll(filterIds)) {
+            repository.recordReplacement(
+                deviceId,
+                filterIds,
+                Clock.System.now().toLocalDateTime(timeZone).date,
+                ReplacementSource.SELF,
+            )
+        }
+        if (server != null) refresh()
+        return null
     }
 
     internal fun requestVisit(draft: VisitRequestDraft) {
