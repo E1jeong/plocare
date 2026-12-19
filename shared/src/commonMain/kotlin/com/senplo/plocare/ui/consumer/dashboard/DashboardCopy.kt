@@ -60,10 +60,15 @@ internal fun filterTitle(filter: FilterSnapshot): String = "${filter.stage}단 $
 /** A filter whose replacement date cannot be calculated ([FilterSnapshot.hasSchedule]). */
 internal const val NO_SCHEDULE_LABEL = "주기 정보 없음"
 
-/** `사용 L / 정격 L`; cycle-only filters (no rated liters, `CAT-01`) show their expiry date instead. */
-internal fun usageOverRated(filter: FilterSnapshot): String = when {
+/**
+ * `사용 L / 정격 L`; cycle-only filters (no rated liters, `CAT-01`) show their expiry date instead. Another year is
+ * named, because a 12-month cycle ends on the same day and month as it starts.
+ */
+internal fun usageOverRated(filter: FilterSnapshot, today: LocalDate): String = when {
     filter.ratedCapacityL > 0.0 ->
         "${formatIntWithComma(round(filter.usageL).toInt())}/${formatIntWithComma(round(filter.ratedCapacityL).toInt())}L"
+    filter.hasSchedule && filter.effectiveDate.year != today.year ->
+        "${filter.effectiveDate.year}년 ${formatKoreanMonthDay(filter.effectiveDate)} 만료"
     filter.hasSchedule -> "${formatKoreanMonthDay(filter.effectiveDate)} 주기 만료"
     else -> NO_SCHEDULE_LABEL
 }

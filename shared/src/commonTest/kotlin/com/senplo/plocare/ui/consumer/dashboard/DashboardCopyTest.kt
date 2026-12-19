@@ -24,20 +24,22 @@ class DashboardCopyTest {
         assertEquals("1,500", formatIntWithComma(1_500))
         val filter = sampleFilter(usageL = 2_950.4, rated = 3_000.0, percent = 98.3)
         assertEquals("1단 세디먼트", filterTitle(filter))
-        assertEquals("2,950/3,000L", usageOverRated(filter))
+        assertEquals("2,950/3,000L", usageOverRated(filter, today))
         assertEquals("98%", usagePercentLabel(filter))
     }
 
     @Test
     fun cycleOnlyFilterShowsExpiryInsteadOfLiters() {
         val filter = sampleFilter(usageL = 0.0, rated = 0.0, percent = 40.0, days = 20)
-        assertEquals("9월 30일 주기 만료", usageOverRated(filter))
+        assertEquals("9월 30일 주기 만료", usageOverRated(filter, today))
+        val nextYear = sampleFilter(usageL = 0.0, rated = 0.0, percent = 0.0, days = 365)
+        assertEquals("2027년 9월 10일 만료", usageOverRated(nextYear, today))
     }
 
     @Test
     fun filterWithoutScheduleIsNotForecast() {
         val unknown = sampleFilter(usageL = 12.4, rated = 0.0, percent = 0.0, days = 0).copy(hasSchedule = false)
-        assertEquals("주기 정보 없음", usageOverRated(unknown))
+        assertEquals("주기 정보 없음", usageOverRated(unknown, today))
         assertEquals("12L", usagePercentLabel(unknown))
         assertNull(replacementBanner(snapshotWith(unknown)))
         assertNull(replacementForecast(snapshotWith(unknown)))

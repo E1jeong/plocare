@@ -80,6 +80,7 @@ import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.delay
 import com.senplo.plocare.ui.consumer.DeviceLoadState
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
@@ -339,6 +340,7 @@ private fun PurifierDashboard(
                     snapshot.filters.forEach { filter ->
                         FilterGaugeCard(
                             filter = filter,
+                            today = snapshot.today,
                             onReplace = { onRequestReplacement(listOf(filter.id)) },
                         )
                     }
@@ -611,6 +613,7 @@ internal fun HeaderChip(
 @Composable
 private fun FilterGaugeCard(
     filter: FilterSnapshot,
+    today: LocalDate,
     onReplace: () -> Unit,
 ) {
     val colors = PloCareColor
@@ -661,7 +664,7 @@ private fun FilterGaugeCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = usageOverRated(filter),
+                        text = usageOverRated(filter, today),
                         style = typography.labelSmall,
                         color = colors.Black50Muted,
                         maxLines = 1,
