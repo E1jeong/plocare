@@ -30,6 +30,7 @@ import com.senplo.plocare.ui.consumer.dashboard.NoPurifierScreen
 import com.senplo.plocare.ui.consumer.filtercare.FilterCareScreen
 import com.senplo.plocare.ui.consumer.mypage.MyPageScreen
 import com.senplo.plocare.ui.consumer.waterreport.WaterReportScreen
+import com.senplo.plocare.ui.settings.PurifierAdder
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.launch
@@ -58,7 +59,7 @@ fun ConsumerMainScreen(
     onRecordReplacement: suspend (filterIds: List<String>) -> String?,
     loadState: DeviceLoadState = DeviceLoadState.Ready,
     /** Starts the settings wizard for a new purifier; null on sample data. */
-    onAddPurifier: ((nickname: String) -> Unit)? = null,
+    onAddPurifier: PurifierAdder? = null,
     account: AppSession? = null,
     contactRegistered: Boolean = false,
     onBookVisit: (List<String>) -> Unit = {},

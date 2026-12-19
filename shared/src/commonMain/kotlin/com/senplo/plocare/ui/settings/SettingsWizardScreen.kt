@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +28,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,11 +52,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.senplo.plocare.domain.filter.DashboardFixtures
+import com.senplo.plocare.domain.filter.FilterType
 import com.senplo.plocare.domain.filter.MakerGroup
 import com.senplo.plocare.navigation.Route
 import com.senplo.plocare.scanner.CodeScannerView
 import com.senplo.plocare.sensor.NearbySensor
 import com.senplo.plocare.sensor.SensorSetupSession
+import com.senplo.plocare.sensor.isValidModelCode
 import com.senplo.plocare.sensor.rememberBluetoothPermission
 import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.navigation.NEW_PURIFIER_ID
@@ -97,6 +100,7 @@ fun SettingsWizardScreen(
     server: PurifierSetup? = null,
     /** The purifier being set up as the server has it; null for a new one. */
     purifier: PurifierDevice? = null,
+    catalog: ModelCatalogStore? = null,
 ) {
     SettingsWizard(
         context = context,
@@ -104,8 +108,9 @@ fun SettingsWizardScreen(
         onFinished = onFinished,
         onOpenFlowTest = onOpenFlowTest,
         server = server,
+        catalog = catalog,
         initialDraft = if (server != null) {
-            serverSettingsDraft(purifier)
+            serverSettingsDraft(purifier, context.modelCode)
         } else {
             CompletedSettingsStore.get(context.settingsKey) ?: SettingsDraft()
         },
@@ -126,12 +131,24 @@ internal fun SettingsWizard(
     onFinished: (purifierId: String?) -> Unit,
     onOpenFlowTest: (deviceTitle: String) -> Unit = {},
     server: PurifierSetup? = null,
+    /** Null without a server; every model then resolves to the sample. */
+    catalog: ModelCatalogStore? = null,
     initialDraft: SettingsDraft = SettingsDraft(),
     initialManualModelOpen: Boolean = false,
     initialScanGuideOpen: Boolean = false,
 ) {
     var draft by remember { mutableStateOf(initialDraft) }
     var manualModelOpen by rememberSaveable { mutableStateOf(initialManualModelOpen) }
+    var pickedModelId by rememberSaveable { mutableStateOf<String?>(null) }
+    // The form for a model that is not in the catalog, opened from the manual selection or an unknown scan.
+    var directModelOpen by rememberSaveable { mutableStateOf(false) }
+    var directCode by rememberSaveable { mutableStateOf("") }
+    var directCycles by remember { mutableStateOf(emptyMap<FilterType, Int?>()) }
+    var unknownModelCode by remember { mutableStateOf<String?>(null) }
+    val catalogState = catalog?.state?.collectAsState()?.value
+    val models = (catalogState as? ModelCatalogStore.State.Ready)?.models
+    if (catalog != null) LaunchedEffect(catalog) { catalog.load() }
+    LaunchedEffect(models) { if (models != null) draft = draft.withCatalog(models) }
     var scanGuideOpen by rememberSaveable { mutableStateOf(initialScanGuideOpen) }
     var pressureSheetOpen by rememberSaveable { mutableStateOf(false) }
     var managementSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -247,7 +264,28 @@ internal fun SettingsWizard(
         send(request)
     }
 
+    fun openDirectModel(code: String) {
+        directCode = code
+        directModelOpen = true
+        manualModelOpen = true
+    }
+
     fun onScan(target: ScanTarget, codes: List<String>) {
+        if (target == ScanTarget.MODEL && catalog != null) {
+            val known = models ?: return
+            val request = parseFirstScan(target, codes) { draft.catalogModelScan(known, it) }
+            if (request == null) {
+                // Other barcodes on the label are no model codes; the user decides with the box below the camera.
+                if (task !is SensorTask.Working && draft.model == null) {
+                    unknownModelCode = codes.firstOrNull { isValidModelCode(it.trim()) }?.trim() ?: unknownModelCode
+                }
+                return
+            }
+            unknownModelCode = null
+            if (task !is SensorTask.Working && (task as? SensorTask.Failed)?.request == request) return
+            submit(request)
+            return
+        }
         val request = parseFirstScan(target, codes) ?: return
         // The camera reports the same code repeatedly; after a failure only `다시 시도` resends it.
         if (task !is SensorTask.Working && (task as? SensorTask.Failed)?.request == request) return
@@ -300,8 +338,19 @@ internal fun SettingsWizard(
     }
     val deviceTitle = if (context.isPartnerContext) "고객 ${context.customerId} · $deviceNickname" else deviceNickname
 
+    // A model that is already known goes to the sensor without another question.
+    LaunchedEffect(draft.step, draft.plannedModel) {
+        val planned = draft.plannedModel
+        if (draft.step == SettingsStep.MODEL && draft.model == null && planned != null && task == null) send(planned)
+    }
+
     fun goBack() {
         when {
+            directModelOpen -> {
+                directModelOpen = false
+                // An unknown scan opens the form directly; without a list behind it, go back to the camera.
+                if (unknownModelCode != null) manualModelOpen = false
+            }
             manualModelOpen -> manualModelOpen = false
             draft.step == SettingsStep.PURIFIER -> onBack()
             else -> draft = draft.back()
@@ -317,7 +366,11 @@ internal fun SettingsWizard(
             .statusBarsPadding(),
     ) {
         PloCareWizardHeader(
-            title = if (manualModelOpen) "모델 • 필터 확인" else draft.step.title,
+            title = when {
+                directModelOpen -> "모델 직접 등록"
+                manualModelOpen -> "모델 • 필터 확인"
+                else -> draft.step.title
+            },
             deviceTitle = deviceTitle,
             currentStep = draft.step.ordinal + 1,
             totalSteps = SettingsStep.entries.size,
@@ -341,6 +394,25 @@ internal fun SettingsWizard(
             val stepTask = task?.takeIf { it.request.step == draft.step }
             WizardCard {
                 when {
+                    directModelOpen -> {
+                        CardTitle("모델 직접 등록")
+                        DirectModelForm(
+                            code = directCode,
+                            onCodeChange = { directCode = it },
+                            cycles = directCycles,
+                            onCyclesChange = { directCycles = it },
+                        )
+                    }
+                    manualModelOpen && catalog != null -> {
+                        CardTitle("모델 • 필터 확인")
+                        ModelPicker(
+                            catalog = catalog,
+                            selectedId = pickedModelId,
+                            onSelect = { pickedModelId = it.id },
+                            missingAction = "모델 코드와 필터 직접 입력",
+                            onMissing = { openDirectModel(directCode) },
+                        )
+                    }
                     manualModelOpen -> ManualModelContent()
                     draft.step == SettingsStep.PURIFIER -> PurifierStepContent(
                         draft = draft,
@@ -377,7 +449,15 @@ internal fun SettingsWizard(
                         when {
                             stepTask is SensorTask.Working -> SensorWorkingBox(stepTask.request.workingMessage())
                             stepTask is SensorTask.Failed -> SensorFailedBox(stepTask.message) { retry(stepTask) }
-                            else -> draft.model?.let { ModelRecognizedBox(it) }
+                            draft.model != null -> draft.model?.let { ModelRecognizedBox(it) }
+                            catalogState is ModelCatalogStore.State.Failed ->
+                                SensorFailedBox(catalogState.message) { scope.launch { catalog.load() } }
+                            unknownModelCode != null -> UnknownModelBox(unknownModelCode.orEmpty()) {
+                                openDirectModel(unknownModelCode.orEmpty())
+                            }
+                        }
+                        if (draft.model != null && draft.asksManagement()) {
+                            ManagementField(draft) { managementSheetOpen = true }
                         }
                         FallbackRow(title = "코드가 없나요?", action = "목록에서 직접 고르기", onClick = { manualModelOpen = true })
                     }
@@ -407,10 +487,18 @@ internal fun SettingsWizard(
                 .padding(horizontal = 12.dp, vertical = 24.dp),
         ) {
             val (label, enabled, action) = when {
-                manualModelOpen -> Triple("이 모델로 설정", task !is SensorTask.Working) {
-                    manualModelOpen = false
-                    val request = manualModelRequest()
-                    if (!draft.hasAccepted(request)) send(request)
+                manualModelOpen -> {
+                    val request = when {
+                        directModelOpen -> directModelRequest(directCode, directCycles)
+                        catalog != null -> models?.find { it.id == pickedModelId }?.let { manualModelRequest(catalogModelChoice(it)) }
+                        else -> manualModelRequest()
+                    }
+                    Triple("이 모델로 설정", request != null && task !is SensorTask.Working) {
+                        manualModelOpen = false
+                        directModelOpen = false
+                        unknownModelCode = null
+                        if (request != null && !draft.hasAccepted(request)) send(request)
+                    }
                 }
                 draft.step == SettingsStep.PURIFIER -> Triple("다음", draft.canAdvance()) { scanGuideOpen = true }
                 draft.step == SettingsStep.NETWORK -> Triple("완료", draft.canAdvance() && task !is SensorTask.Working) {
@@ -452,6 +540,7 @@ internal fun SettingsWizard(
 
     if (managementSheetOpen) {
         ManagementSheet(
+            model = draft.knownModel,
             initial = draft.management,
             onDismiss = { managementSheetOpen = false },
             onSelect = { type ->
@@ -548,16 +637,8 @@ private fun ColumnScope.PurifierStepContent(
             SelectBox(label = "설정 압력", value = draft.pressure?.summary, placeholder = "압력을 선택해주세요", onClick = onPressureClick)
             HelpText("감압밸브에 적힌 압력(kgf/cm²)을 골라 주세요 • 바코드 없음")
         }
-        // In-house field (user decision 2026-12-19): Figma has no management type in the wizard.
-        FieldGroup(label = "관리 유형") {
-            SelectBox(
-                label = "관리 유형",
-                value = draft.management?.let(::managementLabel),
-                placeholder = "관리 유형을 선택해주세요",
-                onClick = onManagementClick,
-            )
-            HelpText("관리 유형에 따라 필터 교체 주기가 달라져요")
-        }
+        // Asked here only when the model is known already; otherwise step 3 asks after the model.
+        if (!draft.serverSetup || draft.asksManagement()) ManagementField(draft, onManagementClick)
     }
     Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(colors.Black10))
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -583,6 +664,20 @@ private fun ColumnScope.PurifierStepContent(
                 }
             }
         }
+    }
+}
+
+/** In-house field (user decision 2026-12-19): Figma has no management type in the wizard. */
+@Composable
+private fun ManagementField(draft: SettingsDraft, onClick: () -> Unit) {
+    FieldGroup(label = "관리 유형") {
+        SelectBox(
+            label = "관리 유형",
+            value = draft.management?.let { draft.knownModel.typeLabel(it) },
+            placeholder = "관리 유형을 선택해주세요",
+            onClick = onClick,
+        )
+        HelpText("관리 유형에 따라 필터 교체 주기가 달라져요")
     }
 }
 
@@ -772,6 +867,29 @@ private fun SensorFailedBox(message: String, onRetry: () -> Unit) {
     }
 }
 
+/** A scanned code that no catalog model has; it can be another barcode of the label. */
+@Composable
+private fun UnknownModelBox(code: String, onRegister: () -> Unit) {
+    val colors = PloCareColor
+    val shape = RoundedCornerShape(8.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.Black0Surface, shape)
+            .border(1.dp, colors.Black10, shape)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "'$code'는 모델 목록에 없는 코드예요. 라벨의 다른 바코드를 비추거나 직접 등록해 주세요.",
+            style = PloCareTheme.typography.labelMid,
+            color = colors.TextMain,
+        )
+        PloCareButton(text = "이 코드로 직접 등록", onClick = onRegister, size = PloCareButtonSize.Small)
+    }
+}
+
 // 79:3305 recognized model box
 @Composable
 private fun ModelRecognizedBox(model: PurifierModelChoice) {
@@ -821,13 +939,11 @@ private fun FallbackRow(title: String, action: String, onClick: () -> Unit) {
     }
 }
 
-// 94:4155 manual model selection inside step 3. Selects show the Figma sample (no catalog yet).
+// 94:4155 manual model selection inside step 3 without a server; the selects show the Figma sample.
 @Composable
 private fun ColumnScope.ManualModelContent() {
-    val colors = PloCareColor
-    val typography = PloCareTheme.typography
     val model = sampleModelChoice
-    var makerGroup by rememberSaveable { mutableStateOf(model.makerGroup) }
+    var makerGroup by rememberSaveable { mutableStateOf(MakerGroup.MAJOR) }
 
     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         CardTitle("모델 • 필터 확인")
@@ -849,27 +965,7 @@ private fun ColumnScope.ManualModelContent() {
             HelpText("정수기 옆면•뒷면 모델 라벨의 QR•바코드를 찍으면 자동 선택돼요")
         }
         FieldGroup(label = "필터 구성") {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                model.filters.forEach { filter ->
-                    Row(
-                        modifier = Modifier
-                            .border(1.dp, colors.Black10, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .background(colors.filterTypeColor(filter.type), RoundedCornerShape(4.dp)),
-                        )
-                        Text(text = filter.label, style = typography.labelMidMedium, color = colors.TextMain)
-                    }
-                }
-            }
+            FilterTags(model.filters)
         }
     }
 }
@@ -888,8 +984,7 @@ private fun HelpText(text: String) {
 }
 
 /**
- * Figma select box (247:6159). Only the pressure box opens a list (in-house sheet); the maker and model
- * boxes do nothing until a model catalog exists.
+ * Figma select box (247:6159). The maker and model boxes of the sample model open nothing.
  */
 @Composable
 private fun SelectBox(label: String, value: String?, placeholder: String, onClick: () -> Unit = {}) {

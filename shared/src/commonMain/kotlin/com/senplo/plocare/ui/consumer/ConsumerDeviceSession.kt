@@ -12,6 +12,7 @@ import com.senplo.plocare.navigation.CONSUMER_DEVICE_ID_KEY
 import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.PurifierServer
 import com.senplo.plocare.network.serverFailureMessage
+import com.senplo.plocare.ui.settings.ModelCatalogStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +48,9 @@ class ConsumerDeviceSession(
     ),
 ) : ViewModel() {
     val devices: StateFlow<List<PurifierDevice>> = repository.devices
+
+    /** Null on sample data. */
+    val catalog: ModelCatalogStore? = server?.let { ModelCatalogStore(it::catalog) }
 
     private val _loadState = MutableStateFlow(if (server == null) DeviceLoadState.Ready else DeviceLoadState.Loading)
     val loadState: StateFlow<DeviceLoadState> = _loadState.asStateFlow()

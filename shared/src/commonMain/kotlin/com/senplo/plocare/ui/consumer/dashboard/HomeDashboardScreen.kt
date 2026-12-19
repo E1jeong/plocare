@@ -71,6 +71,9 @@ import com.senplo.plocare.domain.filter.DashboardSnapshot
 import com.senplo.plocare.domain.filter.FilterSnapshot
 import com.senplo.plocare.domain.filter.PURIFIER_NAME_LIMIT
 import com.senplo.plocare.domain.filter.PurifierDevice
+import com.senplo.plocare.domain.filter.PurifierModelCatalogEntry
+import com.senplo.plocare.ui.settings.ModelPicker
+import com.senplo.plocare.ui.settings.PurifierAdder
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.delay
@@ -120,7 +123,7 @@ fun HomeDashboardScreen(
     /** Renames the purifier and returns a message when that failed. */
     onRenameDevice: suspend (id: String, name: String) -> String?,
     loadState: DeviceLoadState = DeviceLoadState.Ready,
-    onAddPurifier: ((nickname: String) -> Unit)? = null,
+    onAddPurifier: PurifierAdder? = null,
 ) {
     var addSheetOpen by rememberSaveable { mutableStateOf(false) }
     var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -161,7 +164,7 @@ fun HomeDashboardScreen(
     }
 
     if (addSheetOpen) {
-        AddPurifierSheet(onDismiss = { addSheetOpen = false }, onAdd = onAddPurifier)
+        AddPurifierSheet(onDismiss = { addSheetOpen = false }, adder = onAddPurifier)
     }
 
     devices.find { it.id == renamingId }?.let { device ->
@@ -179,11 +182,11 @@ fun HomeDashboardScreen(
 
 /** The not-registered screen for Consumer tabs that need a purifier; Figma draws only the Dashboard one. */
 @Composable
-fun NoPurifierScreen(onAddPurifier: ((nickname: String) -> Unit)? = null) {
+fun NoPurifierScreen(onAddPurifier: PurifierAdder? = null) {
     var addSheetOpen by rememberSaveable { mutableStateOf(false) }
     NoPurifierContent(onAdd = { addSheetOpen = true })
     if (addSheetOpen) {
-        AddPurifierSheet(onDismiss = { addSheetOpen = false }, onAdd = onAddPurifier)
+        AddPurifierSheet(onDismiss = { addSheetOpen = false }, adder = onAddPurifier)
     }
 }
 
@@ -1070,57 +1073,106 @@ internal fun ReplacementForecastCard(
     }
 }
 
-// Add purifier sheet (247:6104). Maker and model lists are not wired yet (no catalog). [onAdd] continues in the
-// settings wizard, which registers the purifier; on sample data it is null and confirming only closes the sheet.
+// Add purifier sheet (247:6104). With [adder] the settings wizard registers the purifier, and one searchable list
+// replaces the maker and model selects. On sample data [adder] is null and confirming only closes the sheet.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AddPurifierSheet(onDismiss: () -> Unit, onAdd: ((nickname: String) -> Unit)? = null) {
+internal fun AddPurifierSheet(onDismiss: () -> Unit, adder: PurifierAdder? = null) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     var name by rememberSaveable { mutableStateOf("") }
     var makerGroup by rememberSaveable { mutableStateOf(MakerGroup.MAJOR) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var model by remember { mutableStateOf<PurifierModelCatalogEntry?>(null) }
 
     PloCareBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, top = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "정수기를 추가합니다",
+                    text = if (picking) "모델을 골라 주세요" else "정수기를 추가합니다",
                     style = typography.titleLarge,
                     color = colors.TextMain,
                     modifier = Modifier.semantics { heading() },
                 )
-                Text(text = "모델 및 필터를 확인해주세요", style = typography.labelMidMedium, color = colors.GrayChateau)
+                Text(
+                    text = if (picking) "정수기 라벨에 적힌 모델 코드와 같은 것을 골라 주세요" else "모델 및 필터를 확인해주세요",
+                    style = typography.labelMidMedium,
+                    color = colors.GrayChateau,
+                )
+            }
+            if (picking && adder != null) {
+                ModelPicker(
+                    catalog = adder.catalog,
+                    selectedId = model?.id,
+                    onSelect = {
+                        model = it
+                        picking = false
+                    },
+                    missingAction = "다음 화면에서 라벨을 찍거나 직접 등록",
+                    onMissing = {
+                        model = null
+                        picking = false
+                    },
+                )
+                PloCareButton(
+                    text = "이전",
+                    onClick = { picking = false },
+                    variant = PloCareButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                return@Column
             }
             Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 SheetField(label = "정수기 이름") {
-                    PloCareTextField(value = name, onValueChange = { name = it.take(PURIFIER_NAME_LIMIT) }, placeholder = "")
+                    PloCareTextField(
+                        value = name,
+                        onValueChange = { name = it.take(PURIFIER_NAME_LIMIT) },
+                        placeholder = if (adder != null) "예) 주방 정수기" else "",
+                    )
                 }
-                SheetField(label = "제조사 구분") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MakerGroup.entries.forEach { group ->
-                            PloCareChip(
-                                text = group.label,
-                                selected = group == makerGroup,
-                                onClick = { makerGroup = group },
-                            )
+                if (adder != null) {
+                    SheetField(label = "모델") {
+                        SelectField(
+                            label = "모델",
+                            value = model?.let { "${it.modelName} • ${it.modelCode}" },
+                            placeholder = "모델을 선택해주세요",
+                            onClick = { picking = true },
+                        )
+                        Text(
+                            text = "잘 모르면 비워 두세요 • 다음 화면에서 모델 라벨을 찍으면 자동 선택돼요",
+                            style = typography.labelMid,
+                            color = colors.GradientMain,
+                        )
+                    }
+                } else {
+                    SheetField(label = "제조사 구분") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MakerGroup.entries.forEach { group ->
+                                PloCareChip(
+                                    text = group.label,
+                                    selected = group == makerGroup,
+                                    onClick = { makerGroup = group },
+                                )
+                            }
                         }
                     }
-                }
-                SheetField(label = "제조사") {
-                    SelectField(label = "제조사")
-                }
-                SheetField(label = "모델명") {
-                    SelectField(label = "모델명")
-                    Text(
-                        text = "정수기 옆면•뒷면 모델 라벨의 QR•바코드를 찍으면 자동 선택돼요",
-                        style = typography.labelMid,
-                        color = colors.GradientMain,
-                    )
+                    SheetField(label = "제조사") {
+                        SelectField(label = "제조사")
+                    }
+                    SheetField(label = "모델명") {
+                        SelectField(label = "모델명")
+                        Text(
+                            text = "정수기 옆면•뒷면 모델 라벨의 QR•바코드를 찍으면 자동 선택돼요",
+                            style = typography.labelMid,
+                            color = colors.GradientMain,
+                        )
+                    }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1134,7 +1186,7 @@ internal fun AddPurifierSheet(onDismiss: () -> Unit, onAdd: ((nickname: String) 
                     text = "정수기 추가",
                     onClick = {
                         onDismiss()
-                        onAdd?.invoke(name.trim())
+                        adder?.onAdd?.invoke(name.trim(), model?.modelCode.orEmpty())
                     },
                     modifier = Modifier.weight(1f),
                 )
@@ -1154,9 +1206,9 @@ private fun SheetField(
     }
 }
 
-/** Figma select box (247:6159): 48dp surface with a trailing chevron. Options are not wired yet. */
+/** Figma select box (247:6159): 48dp surface with a trailing chevron. */
 @Composable
-private fun SelectField(label: String, value: String = "") {
+private fun SelectField(label: String, value: String? = null, placeholder: String = "", onClick: () -> Unit = {}) {
     val colors = PloCareColor
     Row(
         modifier = Modifier
@@ -1164,15 +1216,15 @@ private fun SelectField(label: String, value: String = "") {
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(colors.Black0Surface)
-            .clickable(role = Role.DropdownList, onClickLabel = "$label 선택", onClick = {})
+            .clickable(role = Role.DropdownList, onClickLabel = "$label 선택", onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = value,
+            text = value ?: placeholder,
             style = PloCareTheme.typography.labelLarge,
-            color = colors.TextMain,
+            color = if (value == null) colors.Black30 else colors.TextMain,
             modifier = Modifier.weight(1f),
         )
         Icon(

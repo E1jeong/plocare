@@ -54,6 +54,38 @@ data class LoginResponse(
 )
 
 @Serializable
+enum class ApiMakerGroup {
+    @SerialName("major") MAJOR,
+    @SerialName("other") OTHER,
+}
+
+@Serializable
+data class CatalogFilterResponse(
+    val stage: Int,
+    val name: String,
+    @SerialName("filter_type") val filterType: ApiFilterType,
+    @SerialName("cycle_months") val cycleMonths: Int?,
+    @SerialName("rated_capacity_ml") val ratedCapacityMl: Long?,
+)
+
+@Serializable
+data class CatalogPresetResponse(
+    @SerialName("management_type") val managementType: ApiManagementType?,
+    val filters: List<CatalogFilterResponse>,
+)
+
+@Serializable
+data class CatalogModelResponse(
+    val id: String,
+    @SerialName("maker_group") val makerGroup: ApiMakerGroup,
+    @SerialName("maker_name") val makerName: String,
+    @SerialName("model_name") val modelName: String,
+    @SerialName("model_code") val modelCode: String,
+    @SerialName("variant_codes") val variantCodes: List<String>,
+    val presets: List<CatalogPresetResponse>,
+)
+
+@Serializable
 data class FilterInput(
     val stage: Int,
     val name: String,
@@ -76,7 +108,12 @@ data class UpdatePurifierRequest(
     @SerialName("management_type") val managementType: ApiManagementType? = null,
     @SerialName("prv_pressure_ckgf_cm2") val prvPressureCkgfCm2: Int? = null,
     val nickname: String? = null,
+    val filters: List<FilterCycleInput>? = null,
 )
+
+/** A new cycle of a current filter. [cycleMonths] has no default, so a null is sent and clears the cycle. */
+@Serializable
+data class FilterCycleInput(val id: String, @SerialName("cycle_months") val cycleMonths: Int?)
 
 @Serializable
 data class FilterResponse(

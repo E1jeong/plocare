@@ -64,6 +64,8 @@ class PloCareApi(
         sessions.clear()
     }
 
+    suspend fun catalogModels(): List<CatalogModelResponse> = authorized(HttpMethod.Get, "/v1/catalog/models").read()
+
     suspend fun purifiers(): List<PurifierResponse> = authorized(HttpMethod.Get, "/v1/purifiers").read()
 
     suspend fun createPurifier(request: CreatePurifierRequest): PurifierResponse =

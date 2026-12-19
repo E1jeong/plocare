@@ -44,6 +44,7 @@ import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.ui.components.PloCareToggle
 import com.senplo.plocare.ui.consumer.dashboard.AddPurifierSheet
 import com.senplo.plocare.ui.consumer.dashboard.chipTextStyle
+import com.senplo.plocare.ui.settings.PurifierAdder
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 import org.jetbrains.compose.resources.painterResource
@@ -63,7 +64,7 @@ fun MyPageScreen(
     onOpenHistory: () -> Unit = {},
     onOpenFaq: () -> Unit = {},
     onOpenInquiry: () -> Unit = {},
-    onAddPurifier: ((nickname: String) -> Unit)? = null,
+    onAddPurifier: PurifierAdder? = null,
     /** The signed-in user; null shows the Figma sample profile. */
     account: AppSession? = null,
     contactRegistered: Boolean = false,
@@ -159,7 +160,7 @@ fun MyPageScreen(
     }
 
     if (addSheetOpen) {
-        AddPurifierSheet(onDismiss = { addSheetOpen = false }, onAdd = onAddPurifier)
+        AddPurifierSheet(onDismiss = { addSheetOpen = false }, adder = onAddPurifier)
     }
 }
 

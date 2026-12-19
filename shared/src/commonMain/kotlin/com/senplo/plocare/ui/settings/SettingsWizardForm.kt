@@ -4,6 +4,8 @@ import com.senplo.plocare.domain.filter.FilterType
 import com.senplo.plocare.domain.filter.MakerGroup
 import com.senplo.plocare.domain.filter.ManagementType
 import com.senplo.plocare.domain.filter.PurifierDevice
+import com.senplo.plocare.domain.filter.PurifierModelCatalogEntry
+import com.senplo.plocare.domain.filter.findModelByCode
 import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.PurifierSetupFilter
 import com.senplo.plocare.network.PurifierSetupInput
@@ -36,21 +38,61 @@ internal data class ModelFilterTag(
     val type: FilterType,
     /** Null when unknown. */
     val ratedCapacityL: Double? = null,
+    val cycleMonths: Int? = null,
 ) {
     val label: String get() = "${stage}단 $name"
 }
 
 internal data class PurifierModelChoice(
-    val makerGroup: MakerGroup,
+    /** Null when the user entered a model that is not in the catalog. */
+    val makerGroup: MakerGroup?,
     val makerName: String,
     val modelName: String,
     val filters: List<ModelFilterTag>,
+    val modelCode: String = modelName,
+    /** The catalog model; the server then fills the filters. */
+    val catalog: PurifierModelCatalogEntry? = null,
 )
 
+/** [code] is the code of [entry] on the label or in the list: its model code or a variant code. */
+internal fun catalogModelChoice(entry: PurifierModelCatalogEntry, code: String = entry.modelCode) = PurifierModelChoice(
+    makerGroup = entry.makerGroup,
+    makerName = entry.makerName,
+    modelName = entry.modelName,
+    filters = entry.presets.firstOrNull()?.filters.orEmpty().map { ModelFilterTag(it.stage, it.name, it.filterType) },
+    modelCode = code,
+    catalog = entry,
+)
+
+/** Filter kinds of a model the user enters, in the order water usually flows through them. */
+internal val directFilterTypes: List<FilterType> = listOf(
+    FilterType.SEDIMENT,
+    FilterType.PRE_CARBON,
+    FilterType.MEMBRANE,
+    FilterType.POST_CARBON,
+    FilterType.COMPOSITE,
+    FilterType.UNSPECIFIED,
+)
+
+/** Cycle choices of a model the user enters; null is an unknown cycle. */
+internal val directCycleOptions: List<Int?> = listOf(null, 4, 6, 8, 12, 18, 24)
+
+internal fun cycleLabel(months: Int?): String = months?.let { "${it}개월" } ?: "주기 모름"
+
+/** A model that is not in the catalog. [cycles] holds the chosen filter kinds; null until the input is usable. */
+internal fun directModelRequest(code: String, cycles: Map<FilterType, Int?>): SensorRequest.Model? {
+    val modelCode = code.trim()
+    if (!isValidModelCode(modelCode) || cycles.isEmpty()) return null
+    val filters = directFilterTypes.filter { it in cycles }.mapIndexed { index, type ->
+        ModelFilterTag(index + 1, type.label, type, cycleMonths = cycles[type])
+    }
+    return SensorRequest.Model(modelCode, PurifierModelChoice(null, "", modelCode, filters), scanned = false)
+}
+
 /**
- * Figma 94:4155 sample model. There is no model catalog yet, so manual selection and any scanned model
- * code resolve to this sample (user decision 2026-11-20). The capacities are the sample purifier's
- * (`DashboardFixtures.kitchenPurifier`), not maker data.
+ * Figma 94:4155 sample model, used without a server (Web demo and Partner): manual selection and any scanned
+ * model code resolve to it. The capacities are the sample purifier's (`DashboardFixtures.kitchenPurifier`), not
+ * maker data.
  */
 internal val sampleModelChoice = PurifierModelChoice(
     makerGroup = MakerGroup.MAJOR,
@@ -112,18 +154,59 @@ internal data class SettingsDraft(
     val serverSetup: Boolean = false,
     /** Model code of a purifier the server already has; its model cannot change. */
     val fixedModelCode: String? = null,
+    /** Model code chosen before the wizard opened. */
+    val requestedModelCode: String? = null,
+    /** The model known before step 3; the wizard sends it to the sensor without asking again. */
+    val plannedModel: SensorRequest.Model? = null,
+    /** The purifier as the server has it; null for a new one. */
+    val purifier: PurifierDevice? = null,
     /** The server confirmed the sensor of this purifier. */
     val registered: Boolean = false,
 )
 
+internal val SettingsDraft.knownModel: PurifierModelChoice? get() = model ?: plannedModel?.choice
+
 /**
- * Step 1 needs a management type only for the server; each scan step needs the sensor to accept its value
- * before moving on, and with a server the last step also needs the confirmed registration.
+ * The server needs a management type because replacement cycles depend on it. The question waits for the model:
+ * a catalog model with one schedule for every type needs no answer.
+ */
+internal fun SettingsDraft.asksManagement(): Boolean {
+    val model = knownModel ?: return false
+    return serverSetup && (model.catalog == null || model.catalog.managementTypes.isNotEmpty())
+}
+
+/** Answers the management type itself where the catalog leaves at most one sensible answer. */
+private fun SettingsDraft.settleManagement(): SettingsDraft {
+    if (!serverSetup || management != null) return this
+    val types = knownModel?.catalog?.managementTypes ?: return this
+    return when (types.size) {
+        0 -> copy(management = ManagementType.SELF)
+        1 -> copy(management = types.single())
+        else -> this
+    }
+}
+
+/**
+ * Looks up the model that is known before step 3: the one of a registered purifier, or the one chosen when the
+ * purifier was added.
+ */
+internal fun SettingsDraft.withCatalog(models: List<PurifierModelCatalogEntry>): SettingsDraft {
+    val match = findModelByCode(models, fixedModelCode ?: requestedModelCode ?: return this) ?: return this
+    val choice = catalogModelChoice(match.model, fixedModelCode ?: match.code)
+    return copy(
+        model = if (model != null && model.modelCode == choice.modelCode) choice else model,
+        plannedModel = SensorRequest.Model(choice.modelCode, choice, scanned = false),
+    ).settleManagement()
+}
+
+/**
+ * Each scan step needs the sensor to accept its value before moving on. With a server the management type has to
+ * be known once the model is, and the last step also needs the confirmed registration.
  */
 internal fun SettingsDraft.canAdvance(): Boolean = when (step) {
-    SettingsStep.PURIFIER -> !serverSetup || management != null
+    SettingsStep.PURIFIER -> !asksManagement() || management != null
     SettingsStep.SENSOR -> sensorCode != null
-    SettingsStep.MODEL -> model != null
+    SettingsStep.MODEL -> model != null && (!asksManagement() || management != null)
     SettingsStep.NETWORK -> wifiSsid.isNotBlank() && (!serverSetup || registered)
 }
 
@@ -163,21 +246,39 @@ internal sealed interface SensorRequest {
     }
 }
 
+/** Without a catalog any valid model code resolves to the sample model. */
+private fun sampleModelScan(code: String): SensorRequest.Model = SensorRequest.Model(code, sampleModelChoice, scanned = true)
+
+/**
+ * The catalog model of a scanned [code], or the model of this purifier when its own unlisted code is scanned
+ * again; null when the code is not in the catalog.
+ */
+internal fun SettingsDraft.catalogModelScan(models: List<PurifierModelCatalogEntry>, code: String): SensorRequest.Model? {
+    plannedModel?.let { if (it.code == code) return it }
+    return findModelByCode(models, code)?.let { SensorRequest.Model(it.code, catalogModelChoice(it.model, it.code), scanned = true) }
+}
+
 /** Reads scanned text for [target]; null when the text is unusable. */
-internal fun parseScan(target: ScanTarget, raw: String): SensorRequest? {
+internal fun parseScan(
+    target: ScanTarget,
+    raw: String,
+    modelScan: (String) -> SensorRequest.Model? = ::sampleModelScan,
+): SensorRequest? {
     val text = raw.trim()
     if (text.isEmpty()) return null
     return when (target) {
         ScanTarget.SENSOR -> parseSensorLabel(text)?.let { SensorRequest.Connect(it) }
-        // No model catalog yet: any valid code resolves to the sample model (user decision 2026-11-20).
-        ScanTarget.MODEL -> text.takeIf(::isValidModelCode)?.let { SensorRequest.Model(it, sampleModelChoice, scanned = true) }
+        ScanTarget.MODEL -> text.takeIf(::isValidModelCode)?.let(modelScan)
         ScanTarget.WIFI -> parseWifiQr(text)?.let { SensorRequest.Wifi(it.ssid, it.password) }
     }
 }
 
 /** The first of [codes] (nearest the preview centre first) usable for [target]; other codes in view are skipped. */
-internal fun parseFirstScan(target: ScanTarget, codes: List<String>): SensorRequest? =
-    codes.firstNotNullOfOrNull { parseScan(target, it) }
+internal fun parseFirstScan(
+    target: ScanTarget,
+    codes: List<String>,
+    modelScan: (String) -> SensorRequest.Model? = ::sampleModelScan,
+): SensorRequest? = codes.firstNotNullOfOrNull { parseScan(target, it, modelScan) }
 
 /** The label PoP is 8 lowercase hex characters (`technical/ble-sensor-contract`); typed codes are lower-cased. */
 internal fun normalizePop(text: String): String = text.trim().lowercase()
@@ -205,9 +306,9 @@ internal fun signalCaption(rssi: Int): String = when {
 internal fun manualWifiRequest(ssid: String, password: String): SensorRequest.Wifi? =
     if (ssid.isBlank()) null else SensorRequest.Wifi(ssid, password)
 
-/** Manual model selection stores the model name on the sensor (user decision 2026-12-05). */
+/** Manual model selection stores the model code on the sensor. */
 internal fun manualModelRequest(choice: PurifierModelChoice = sampleModelChoice): SensorRequest.Model =
-    SensorRequest.Model(choice.modelName, choice, scanned = false)
+    SensorRequest.Model(choice.modelCode, choice, scanned = false)
 
 internal fun SettingsDraft.sensorLabel(): SensorLabel? {
     val name = sensorCode ?: return null
@@ -225,7 +326,9 @@ internal fun SettingsDraft.hasAccepted(request: SensorRequest): Boolean = when (
 
 /** The server cannot change the model of a registered purifier (user decision 2026-12-19). */
 internal fun SettingsDraft.isOtherModel(request: SensorRequest): Boolean =
-    request is SensorRequest.Model && fixedModelCode != null && request.code != fixedModelCode
+    request is SensorRequest.Model && fixedModelCode != null && request.code != fixedModelCode &&
+        // The label may show another code of the same model.
+        (request.choice.catalog == null || request.choice.catalog.id != plannedModel?.choice?.catalog?.id)
 
 /** Records a value the sensor accepted. */
 internal fun SettingsDraft.accept(request: SensorRequest): SettingsDraft = when (request) {
@@ -243,7 +346,12 @@ internal fun SettingsDraft.accept(request: SensorRequest): SettingsDraft = when 
             wifiPassword = "",
         )
     }
-    is SensorRequest.Model -> copy(scannedModelCode = request.code.takeIf { request.scanned }, model = request.choice)
+    is SensorRequest.Model -> copy(
+        scannedModelCode = request.code.takeIf { request.scanned },
+        model = request.choice,
+        // An answer the wizard gave itself belongs to the earlier model.
+        management = management.takeIf { !serverSetup || fixedModelCode != null || asksManagement() },
+    ).settleManagement()
     is SensorRequest.Wifi -> copy(wifiSsid = request.ssid, wifiPassword = request.password, registered = false)
     SensorRequest.Register -> copy(registered = true)
 }
@@ -316,20 +424,40 @@ internal fun SettingsDraft.back(): SettingsDraft {
 
 internal const val UNKNOWN_VALUE = "알 수 없음"
 
-/** Step-1 summary rows (79:2246): label to value, `알 수 없음` until a model is set. */
+/** Step-1 summary rows (79:2246): label to value, `알 수 없음` until a model is known. */
 internal fun SettingsDraft.modelSummaryRows(): List<Pair<String, String>> {
-    val model = model
-    return listOf(
+    val model = knownModel
+    return listOfNotNull(
         "제조사 구분" to (model?.makerGroup?.label ?: UNKNOWN_VALUE),
-        "제조사" to (model?.makerName ?: UNKNOWN_VALUE),
+        "제조사" to (model?.makerName?.ifBlank { null } ?: UNKNOWN_VALUE),
         "모델명" to (model?.modelName ?: UNKNOWN_VALUE),
+        // Several models share a name.
+        model?.modelCode?.takeIf { it != model.modelName }?.let { "모델 코드" to it },
         "필터 구성" to (model?.let { "${it.filters.size}개" } ?: UNKNOWN_VALUE),
     )
 }
 
-internal fun PurifierModelChoice.recognizedHeadline(): String = "$makerName• $modelName 으로 인식했어요"
+internal fun PurifierModelChoice.recognizedHeadline(): String = when {
+    makerName.isBlank() -> "$modelName 모델로 설정했어요"
+    modelCode == modelName -> "$makerName• $modelName 으로 인식했어요"
+    else -> "$makerName• $modelName ($modelCode)로 인식했어요"
+}
 
 internal fun PurifierModelChoice.filterCountLine(): String = "필터 ${filters.size}개 구성이 자동으로 들어갑니다"
+
+/** The maker can publish one schedule for every visit type; the interval then needs no remark. */
+internal fun PurifierModelChoice?.typeLabel(type: ManagementType): String =
+    if (type == ManagementType.VISIT && type in this?.catalog?.managementTypes.orEmpty()) "방문관리" else managementLabel(type)
+
+/** What a management type means for the replacement schedule of a catalog model; null when the catalog does not say. */
+internal fun PurifierModelChoice.managementCaption(type: ManagementType): String? {
+    val types = catalog?.managementTypes?.takeIf { it.isNotEmpty() } ?: return null
+    return if (type in types) "제조사가 정한 교체 주기를 써요" else "제조사가 정한 교체 주기가 없어요"
+}
+
+/** The types with a maker schedule come first; every type stays available. */
+internal fun PurifierModelChoice?.sortedManagementOptions(): List<ManagementType> =
+    managementOptions.sortedBy { it !in this?.catalog?.managementTypes.orEmpty() }
 
 /**
  * The wizard is complete once the sensor, model, and Wi-Fi are all set, or for the server once it confirmed
@@ -338,36 +466,62 @@ internal fun PurifierModelChoice.filterCountLine(): String = "필터 ${filters.s
 internal fun SettingsDraft.isComplete(): Boolean = model != null &&
     if (serverSetup) registered else sensorCode != null && wifiSsid.isNotBlank()
 
-/** Starting values for a purifier the server has; null [purifier] starts a new one. */
-internal fun serverSettingsDraft(purifier: PurifierDevice?): SettingsDraft {
-    val draft = SettingsDraft(serverSetup = true)
+/**
+ * Starting values for a purifier the server has; null [purifier] starts a new one, with [modelCode] when its model
+ * was already chosen. [withCatalog] adds what the catalog knows.
+ */
+internal fun serverSettingsDraft(purifier: PurifierDevice?, modelCode: String = ""): SettingsDraft {
+    val draft = SettingsDraft(serverSetup = true, requestedModelCode = modelCode.ifBlank { null })
     if (purifier == null) return draft
+    val model = purifier.modelCode.ifBlank { null }?.let { code ->
+        PurifierModelChoice(
+            makerGroup = null,
+            makerName = "",
+            modelName = code,
+            filters = purifier.filters.map {
+                ModelFilterTag(
+                    it.stage, it.name, it.filterType, it.ratedCapacityL.takeIf { liters -> liters > 0.0 }, it.cycleMonths,
+                )
+            },
+        )
+    }
     return draft.copy(
         pressure = PressureOption.entries.firstOrNull { it.kgf == purifier.prvPressureKgf },
         management = purifier.managementType,
-        fixedModelCode = purifier.modelCode.ifBlank { null },
-        // The maker comes from the sample model until a catalog exists.
-        model = purifier.modelCode.ifBlank { null }?.let { code ->
-            sampleModelChoice.copy(
-                modelName = code,
-                filters = purifier.filters.map {
-                    ModelFilterTag(it.stage, it.name, it.filterType, it.ratedCapacityL.takeIf { liters -> liters > 0.0 })
-                },
-            )
-        },
+        fixedModelCode = model?.modelCode,
+        purifier = purifier,
+        model = model,
+        plannedModel = model?.takeIf { isValidModelCode(it.modelCode) }?.let(::manualModelRequest),
         registered = purifier.hasRegisteredSensor,
     )
+}
+
+/**
+ * Cycles that follow a changed management type of a registered purifier; the server leaves the cycles to the app.
+ * Empty when the type stays or the catalog does not know the model.
+ */
+private fun SettingsDraft.newCycles(type: ManagementType): Map<String, Int?> {
+    val catalog = model?.catalog ?: return emptyMap()
+    if (purifier == null || purifier.managementType == type) return emptyMap()
+    val byStage = catalog.filtersFor(type).associateBy { it.stage }
+    return purifier.filters.mapNotNull { filter -> byStage[filter.stage]?.let { filter.id to it.cycleMonths } }.toMap()
 }
 
 /** What the server registers; null until the model and the management type are set. */
 internal fun SettingsDraft.setupInput(nickname: String): PurifierSetupInput? {
     val model = model ?: return null
+    val type = management ?: return null
     return PurifierSetupInput(
         nickname = nickname.ifBlank { null },
-        modelCode = scannedModelCode ?: model.modelName,
-        managementType = management ?: return null,
+        modelCode = scannedModelCode ?: model.modelCode,
+        managementType = type,
         pressureKgf = pressure?.kgf,
-        filters = model.filters.map { PurifierSetupFilter(it.stage, it.name, it.type, it.ratedCapacityL) },
+        filters = if (model.catalog != null) {
+            null
+        } else {
+            model.filters.map { PurifierSetupFilter(it.stage, it.name, it.type, it.ratedCapacityL, it.cycleMonths) }
+        },
+        newCycles = newCycles(type),
     )
 }
 

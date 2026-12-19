@@ -4,8 +4,12 @@ import com.senplo.plocare.domain.filter.FilterCartridge
 import com.senplo.plocare.domain.filter.FilterReplacementRecord
 import com.senplo.plocare.domain.filter.FilterType
 import com.senplo.plocare.domain.filter.FiltrationType
+import com.senplo.plocare.domain.filter.FilterStagePreset
+import com.senplo.plocare.domain.filter.MakerGroup
 import com.senplo.plocare.domain.filter.ManagementType
+import com.senplo.plocare.domain.filter.ModelPreset
 import com.senplo.plocare.domain.filter.PurifierDevice
+import com.senplo.plocare.domain.filter.PurifierModelCatalogEntry
 import com.senplo.plocare.domain.filter.ReplacedFilter
 import com.senplo.plocare.domain.filter.ReplacementSource
 import kotlinx.datetime.UtcOffset
@@ -64,6 +68,29 @@ private fun ReplacementResponse.toRecord() = FilterReplacementRecord(
         ApiReplacementSource.PARTNER -> ReplacementSource.PARTNER
     },
     cumulativeL = totalMl / ML_PER_LITER,
+)
+
+fun CatalogModelResponse.toDomain() = PurifierModelCatalogEntry(
+    id = id,
+    makerGroup = MakerGroup.valueOf(makerGroup.name),
+    makerName = makerName,
+    modelName = modelName,
+    modelCode = modelCode,
+    variantCodes = variantCodes,
+    presets = presets.map { preset ->
+        ModelPreset(
+            preset.managementType?.toDomain(),
+            preset.filters.sortedBy { it.stage }.map {
+                FilterStagePreset(
+                    it.stage,
+                    it.name,
+                    it.filterType.toDomain(),
+                    it.cycleMonths,
+                    it.ratedCapacityMl?.let { ml -> ml / ML_PER_LITER },
+                )
+            },
+        )
+    },
 )
 
 fun ApiManagementType.toDomain(): ManagementType = ManagementType.valueOf(name)

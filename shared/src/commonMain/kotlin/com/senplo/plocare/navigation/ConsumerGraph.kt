@@ -38,6 +38,7 @@ import com.senplo.plocare.ui.consumer.support.InquiryScreen
 import com.senplo.plocare.ui.consumer.support.MyInquiriesScreen
 import com.senplo.plocare.ui.consumer.support.TermsDocument
 import com.senplo.plocare.ui.consumer.support.TermsScreen
+import com.senplo.plocare.ui.settings.PurifierAdder
 import com.senplo.plocare.ui.theme.AppAudience
 import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.NonCancellable
@@ -83,7 +84,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
                 onRenameDevice = session::renameDevice,
                 onRecordReplacement = session::replaceFilters,
                 loadState = loadState,
-                onAddPurifier = if (api == null) null else navController::openNewPurifier,
+                onAddPurifier = navController.rememberPurifierAdder(session),
                 account = account,
                 contactRegistered = contact != null,
                 onBookVisit = { filterIds ->
@@ -278,13 +279,21 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
                     launchSingleTop = true
                 }
             },
-            onAddPurifier = if (api == null) null else navController::openNewPurifier,
+            onAddPurifier = navController.rememberPurifierAdder(session),
         )
     }
 }
 
-private fun NavHostController.openNewPurifier(nickname: String) =
-    navigate(Route.DeviceSettings.consumer(NEW_PURIFIER_ID, nickname)) { launchSingleTop = true }
+/** Null on sample data, where no purifier can be added. */
+@Composable
+private fun NavHostController.rememberPurifierAdder(session: ConsumerDeviceSession): PurifierAdder? =
+    remember(session) {
+        session.catalog?.let { catalog ->
+            PurifierAdder(catalog) { nickname, modelCode ->
+                navigate(Route.DeviceSettings.consumer(NEW_PURIFIER_ID, nickname, modelCode)) { launchSingleTop = true }
+            }
+        }
+    }
 
 private fun NavHostController.openTerms(document: TermsDocument) =
     navigate(Route.Terms(document.name)) { launchSingleTop = true }

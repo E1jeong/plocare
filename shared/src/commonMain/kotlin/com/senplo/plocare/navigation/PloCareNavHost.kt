@@ -127,6 +127,7 @@ fun PloCareNavHost(
                     },
                     server = remember(session) { if (session != null && api != null) PurifierSetup(api) else null },
                     purifier = session?.repository?.device(route.deviceId),
+                    catalog = session?.catalog,
                     onOpenFlowTest = { deviceTitle ->
                         navController.navigate(
                             Route.FlowTest(

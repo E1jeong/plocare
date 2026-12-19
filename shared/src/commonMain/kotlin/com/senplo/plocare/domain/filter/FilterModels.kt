@@ -79,28 +79,6 @@ data class FilterCartridge(
         }
 }
 
-data class FilterStagePreset(
-    val stage: Int,
-    val name: String,
-    val filterType: FilterType = FilterType.fromName(name),
-    val cycleMonths: Int,
-    val ratedCapacityL: Double = 0.0,
-)
-
-data class PurifierModelCatalogEntry(
-    val id: String,
-    val makerGroup: MakerGroup,
-    val makerName: String,
-    val modelName: String,
-    val modelCode: String,
-    val filtrationType: FiltrationType,
-    val presetsByManagement: Map<ManagementType, List<FilterStagePreset>>,
-) {
-    fun presetsFor(managementType: ManagementType): List<FilterStagePreset> =
-        presetsByManagement[managementType]
-            ?: presetsByManagement.values.firstOrNull().orEmpty()
-}
-
 data class VisitTicket(
     val scheduledDate: LocalDate,
     val hour: Int,

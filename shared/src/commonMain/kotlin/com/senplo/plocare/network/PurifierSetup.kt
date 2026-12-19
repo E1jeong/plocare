@@ -7,7 +7,13 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
-data class PurifierSetupFilter(val stage: Int, val name: String, val type: FilterType, val ratedCapacityL: Double?)
+data class PurifierSetupFilter(
+    val stage: Int,
+    val name: String,
+    val type: FilterType,
+    val ratedCapacityL: Double? = null,
+    val cycleMonths: Int? = null,
+)
 
 /** What the settings wizard registers for a purifier. */
 data class PurifierSetupInput(
@@ -15,7 +21,10 @@ data class PurifierSetupInput(
     val modelCode: String,
     val managementType: ManagementType,
     val pressureKgf: Double?,
-    val filters: List<PurifierSetupFilter>,
+    /** Null for a catalog model: the server then registers the maker's filters for the management type. */
+    val filters: List<PurifierSetupFilter>?,
+    /** New cycles by filter ID when the management type of a registered purifier changes; null clears a cycle. */
+    val newCycles: Map<String, Int?> = emptyMap(),
 )
 
 /** The sensor did not register with the server in time, or its claim token expired. */
@@ -35,7 +44,8 @@ class PurifierSetup(
     /**
      * Registers the purifier, or updates [purifierId] when it exists, and returns its ID. The server cannot
      * change a model, so going back to another model in the same wizard run replaces the purifier that the run
-     * registered; that purifier has no sensor or usage yet.
+     * registered; that purifier has no sensor or usage yet. So does another management type of a catalog model,
+     * because the server picks the filters only when it registers the purifier.
      */
     suspend fun save(purifierId: String?, input: PurifierSetupInput): String {
         if (purifierId != null) {
@@ -43,7 +53,9 @@ class PurifierSetup(
             return purifierId
         }
         created?.let { (id, earlier) ->
-            if (earlier.modelCode == input.modelCode) {
+            val sameFilters = earlier.modelCode == input.modelCode && earlier.filters == input.filters &&
+                (input.filters != null || earlier.managementType == input.managementType)
+            if (sameFilters) {
                 if (earlier != input) update(id, input)
                 created = id to input
                 return id
@@ -57,11 +69,12 @@ class PurifierSetup(
                 nickname = input.nickname?.trim()?.takeIf { it.isNotEmpty() },
                 modelCode = input.modelCode,
                 prvPressureCkgfCm2 = input.pressureKgf?.let(::prvPressureCkgf),
-                filters = input.filters.map {
+                filters = input.filters?.map {
                     FilterInput(
                         stage = it.stage,
                         name = it.name,
                         filterType = it.type.toApi(),
+                        cycleMonths = it.cycleMonths,
                         ratedCapacityMl = it.ratedCapacityL?.let { liters -> (liters * 1_000).toLong() },
                     )
                 },
@@ -98,6 +111,8 @@ class PurifierSetup(
             UpdatePurifierRequest(
                 managementType = input.managementType.toApi(),
                 prvPressureCkgfCm2 = input.pressureKgf?.let(::prvPressureCkgf),
+                filters = input.newCycles.map { (id, months) -> FilterCycleInput(id, months) }
+                    .takeIf { it.isNotEmpty() },
             ),
         )
     }

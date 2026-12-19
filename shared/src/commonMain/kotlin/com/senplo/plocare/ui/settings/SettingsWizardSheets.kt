@@ -122,14 +122,16 @@ internal fun PressureSheet(
 /** No draft yet: the management type reuses the pressure sheet's frame. */
 @Composable
 internal fun ManagementSheet(
+    model: PurifierModelChoice?,
     initial: ManagementType?,
     onDismiss: () -> Unit,
     onSelect: (ManagementType) -> Unit,
 ) = OptionSheet(
     title = "관리 유형 선택",
     subtitle = "정수기를 어떻게 관리하는지 골라 주세요",
-    options = managementOptions,
-    label = ::managementLabel,
+    options = model.sortedManagementOptions(),
+    label = { model.typeLabel(it) },
+    caption = { model?.managementCaption(it) },
     initial = initial,
     onDismiss = onDismiss,
     onSelect = onSelect,

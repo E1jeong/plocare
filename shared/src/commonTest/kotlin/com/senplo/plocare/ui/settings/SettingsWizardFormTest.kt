@@ -232,18 +232,22 @@ class SettingsWizardFormTest {
     @Test
     fun serverSetupNeedsManagementTypeAndConfirmedRegistration() {
         val start = serverSettingsDraft(null)
-        assertFalse(start.canAdvance())
+        // The management type waits for the model.
+        assertTrue(start.canAdvance())
         assertNull(start.setupInput("주방"))
-        val typed = start.copy(management = ManagementType.VISIT_2M, pressure = PressureOption.UNKNOWN)
-        assertTrue(typed.canAdvance())
 
-        val connected = typed.accept(SensorRequest.Connect(SensorLabel("SENPLO_E0EFF4", "abcd1234")))
+        val unanswered = start.copy(step = SettingsStep.MODEL, pressure = PressureOption.UNKNOWN)
+            .accept(SensorRequest.Connect(SensorLabel("SENPLO_E0EFF4", "abcd1234")))
             .accept(SensorRequest.Model("CHP-7300R", sampleModelChoice, scanned = true))
+        assertFalse(unanswered.canAdvance())
+        assertNull(unanswered.setupInput("주방"))
+        val connected = unanswered.copy(management = ManagementType.VISIT_2M)
+        assertTrue(connected.canAdvance())
         val input = assertNotNull(connected.setupInput("주방"))
         assertEquals("CHP-7300R", input.modelCode)
         assertEquals(ManagementType.VISIT_2M, input.managementType)
         assertEquals(2.0, input.pressureKgf)
-        assertEquals(4, input.filters.size)
+        assertEquals(4, input.filters?.size)
         assertNull(assertNotNull(connected.setupInput("")).nickname)
 
         val online = connected.copy(step = SettingsStep.NETWORK).accept(SensorRequest.Wifi("Home", "pw"))

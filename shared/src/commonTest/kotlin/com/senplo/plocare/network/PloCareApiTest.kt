@@ -14,6 +14,7 @@ import com.senplo.plocare.domain.filter.buildWaterReportHistory
 import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
 import com.senplo.plocare.ui.consumer.DeviceLoadState
 import com.senplo.plocare.ui.consumer.FILTERS_CHANGED_MESSAGE
+import com.senplo.plocare.ui.settings.ModelCatalogStore
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -277,9 +278,42 @@ class PloCareApiTest {
         assertEquals("p2", setup.save(null, input.copy(modelCode = "B-200")))
         assertEquals(1, server.calls.count { it == "DELETE /v1/purifiers/p1" })
 
+        // The server picks the filters of a catalog model only when it registers the purifier.
+        server.on("POST /v1/purifiers", Answer(201, PURIFIER))
+        val catalogSetup = PurifierSetup(server.api)
+        catalogSetup.save(null, input.copy(filters = null))
+        assertTrue("filters" !in server.bodies.getValue("POST /v1/purifiers"))
+        catalogSetup.save(null, input.copy(filters = null, managementType = ManagementType.SELF))
+        assertEquals(2, server.calls.count { it == "DELETE /v1/purifiers/p1" })
+        PurifierSetup(server.api).save("p1", input.copy(newCycles = mapOf("f1" to 6, "f2" to null)))
+        assertEquals(
+            """{"management_type":"visit_2m","prv_pressure_ckgf_cm2":200,""" +
+                """"filters":[{"id":"f1","cycle_months":6},{"id":"f2","cycle_months":null}]}""",
+            server.bodies["PATCH /v1/purifiers/p1"],
+        )
+
         // An existing purifier is only updated.
         assertEquals("p1", PurifierSetup(server.api).save("p1", input.copy(modelCode = "B-200")))
         assertEquals("PATCH /v1/purifiers/p1", server.calls.last())
+    }
+
+    @Test
+    fun catalogIsReadOnceAndCanBeRetried() = runTest {
+        val server = FakeServer()
+        val model = """[{"id":"m1","maker_group":"major","maker_name":"코웨이","model_name":"아이콘","model_code":"CP-7220N",
+            "variant_codes":["CHP-7220N"],"filtration_type":null,"presets":[{"management_type":null,"filters":[
+            {"stage":1,"name":"나노트랩","filter_type":"membrane","cycle_months":null,"rated_capacity_ml":null}]}]}]"""
+        server.on("GET /v1/catalog/models", Answer(503), Answer(200, model))
+        val catalog = ModelCatalogStore(PurifierServer(server.api)::catalog)
+        catalog.load()
+        assertIs<ModelCatalogStore.State.Failed>(catalog.state.value)
+        catalog.load()
+        catalog.load()
+        assertEquals(2, server.calls.size)
+        val entry = assertIs<ModelCatalogStore.State.Ready>(catalog.state.value).models.single()
+        assertEquals(listOf("CHP-7220N"), entry.variantCodes)
+        assertEquals(emptyList(), entry.managementTypes)
+        assertNull(entry.filtersFor(ManagementType.SELF).single().cycleMonths)
     }
 
     @Test

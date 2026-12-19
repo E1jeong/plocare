@@ -1,6 +1,7 @@
 package com.senplo.plocare.network
 
 import com.senplo.plocare.domain.filter.PurifierDevice
+import com.senplo.plocare.domain.filter.PurifierModelCatalogEntry
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -17,6 +18,8 @@ class PurifierServer(private val api: PloCareApi) {
             }
         }.awaitAll()
     }
+
+    suspend fun catalog(): List<PurifierModelCatalogEntry> = api.catalogModels().map { it.toDomain() }
 
     suspend fun remove(purifierId: String) = api.deletePurifier(purifierId)
 

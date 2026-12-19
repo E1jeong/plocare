@@ -48,6 +48,7 @@ import com.senplo.plocare.ui.components.PloCareCheckMark
 import com.senplo.plocare.ui.components.PloCareConfirmDialog
 import com.senplo.plocare.ui.components.PloCareSegmentedTab
 import com.senplo.plocare.ui.consumer.dashboard.AddPurifierSheet
+import com.senplo.plocare.ui.settings.PurifierAdder
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 import org.jetbrains.compose.resources.painterResource
@@ -65,7 +66,7 @@ fun FilterPurchaseScreen(
     onConfirmed: () -> Unit,
     onChangeModel: () -> Unit = {},
     /** Non-null for a registered purifier, whose model is fixed: `변경` then offers to register another purifier. */
-    onAddPurifier: ((nickname: String) -> Unit)? = null,
+    onAddPurifier: PurifierAdder? = null,
 ) {
     var modelFixedOpen by rememberSaveable { mutableStateOf(false) }
     var addSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -94,7 +95,7 @@ fun FilterPurchaseScreen(
         )
     }
     if (addSheetOpen) {
-        AddPurifierSheet(onDismiss = { addSheetOpen = false }, onAdd = onAddPurifier)
+        AddPurifierSheet(onDismiss = { addSheetOpen = false }, adder = onAddPurifier)
     }
 
     Column(

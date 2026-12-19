@@ -97,6 +97,8 @@ sealed interface Route {
         val deviceId: String,
         val customerId: String = "",
         val deviceNickname: String = "",
+        /** Model chosen before the wizard opened; blank when it is chosen in the wizard. */
+        val modelCode: String = "",
     ) : Route {
         val isPartnerContext: Boolean get() = audience == PARTNER_SETTINGS_AUDIENCE
 
@@ -104,10 +106,11 @@ sealed interface Route {
             const val CONSUMER_SETTINGS_AUDIENCE = "USER"
             const val PARTNER_SETTINGS_AUDIENCE = "PARTNER"
 
-            fun consumer(deviceId: String, deviceNickname: String = "") = DeviceSettings(
+            fun consumer(deviceId: String, deviceNickname: String = "", modelCode: String = "") = DeviceSettings(
                 audience = CONSUMER_SETTINGS_AUDIENCE,
                 deviceId = deviceId,
                 deviceNickname = deviceNickname,
+                modelCode = modelCode,
             )
 
             fun partner(customerId: String, deviceId: String, deviceNickname: String = "") = DeviceSettings(
