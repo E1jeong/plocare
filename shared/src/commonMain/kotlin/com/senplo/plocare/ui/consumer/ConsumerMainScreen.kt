@@ -1,15 +1,29 @@
 package com.senplo.plocare.ui.consumer
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.senplo.plocare.auth.AppSession
 import com.senplo.plocare.domain.filter.DashboardSnapshot
 import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.navigation.ConsumerTabItem
 import com.senplo.plocare.ui.components.PloCareBottomBar
+import com.senplo.plocare.ui.components.PloCareButton
 import com.senplo.plocare.ui.components.PloCareBottomBarItem
 import com.senplo.plocare.ui.consumer.dashboard.HomeDashboardScreen
 import com.senplo.plocare.ui.consumer.dashboard.NoPurifierScreen
@@ -17,6 +31,8 @@ import com.senplo.plocare.ui.consumer.filtercare.FilterCareScreen
 import com.senplo.plocare.ui.consumer.mypage.MyPageScreen
 import com.senplo.plocare.ui.consumer.waterreport.WaterReportScreen
 import com.senplo.plocare.ui.theme.PloCareColor
+import com.senplo.plocare.ui.theme.PloCareTheme
+import kotlinx.coroutines.launch
 import kotlin.time.Instant
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
@@ -36,12 +52,18 @@ fun ConsumerMainScreen(
     devices: List<PurifierDevice>,
     now: Instant,
     onSelectDevice: (String) -> Unit,
-    onRefreshTelemetry: () -> Unit,
-    onRemoveDevice: (String) -> Unit,
+    onRefreshTelemetry: suspend () -> Unit,
+    onRemoveDevice: suspend (String) -> String?,
+    loadState: DeviceLoadState = DeviceLoadState.Ready,
+    /** Starts the settings wizard for a new purifier; null on sample data. */
+    onAddPurifier: ((nickname: String) -> Unit)? = null,
+    account: AppSession? = null,
+    contactRegistered: Boolean = false,
     onBookVisit: (List<String>) -> Unit = {},
     onOpenPurchase: (List<String>) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenDeviceSettings: (deviceId: String) -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     onOpenContactAddress: () -> Unit = {},
     onOpenFaq: () -> Unit = {},
     onOpenInquiry: () -> Unit = {},
@@ -66,6 +88,10 @@ fun ConsumerMainScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            if (devices.isEmpty() && loadState != DeviceLoadState.Ready && currentTab != ConsumerTabItem.MY_PAGE) {
+                DeviceLoadContent(loadState, onRetry = onRefreshTelemetry)
+                return@Box
+            }
             when (currentTab) {
                 ConsumerTabItem.DASHBOARD -> HomeDashboardScreen(
                     devices = devices,
@@ -79,10 +105,12 @@ fun ConsumerMainScreen(
                     },
                     onOpenDeviceSettings = onOpenSettings,
                     onRemoveDevice = onRemoveDevice,
+                    loadState = loadState,
+                    onAddPurifier = onAddPurifier,
                 )
                 // Figma has no not-registered Filter/Report frames; they reuse the Dashboard one (459:1812).
                 ConsumerTabItem.FILTER_CARE -> if (snapshot == null) {
-                    NoPurifierScreen()
+                    NoPurifierScreen(onAddPurifier)
                 } else {
                     FilterCareScreen(
                         snapshot = snapshot,
@@ -93,19 +121,56 @@ fun ConsumerMainScreen(
                     )
                 }
                 ConsumerTabItem.WATER_REPORT -> if (snapshot == null) {
-                    NoPurifierScreen()
+                    NoPurifierScreen(onAddPurifier)
                 } else {
                     WaterReportScreen(snapshot = snapshot)
                 }
                 ConsumerTabItem.MY_PAGE -> MyPageScreen(
                     devices = devices,
                     onOpenDeviceSettings = onOpenDeviceSettings,
+                    onOpenProfile = onOpenProfile,
                     onOpenContactAddress = onOpenContactAddress,
                     onBookVisit = { onBookVisit(emptyList()) },
                     onOpenFaq = onOpenFaq,
                     onOpenInquiry = onOpenInquiry,
+                    onAddPurifier = onAddPurifier,
+                    account = account,
+                    contactRegistered = contactRegistered,
                 )
             }
+        }
+    }
+}
+
+/** First load of the server's purifiers; Figma has no frame for it. */
+@Composable
+private fun DeviceLoadContent(state: DeviceLoadState, onRetry: suspend () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var retrying by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
+        if (state is DeviceLoadState.Failed && !retrying) {
+            Text(
+                text = state.message,
+                style = PloCareTheme.typography.bodyLarge,
+                color = PloCareColor.Black60Body,
+                textAlign = TextAlign.Center,
+            )
+            PloCareButton(
+                text = "다시 시도",
+                onClick = {
+                    scope.launch {
+                        retrying = true
+                        onRetry()
+                        retrying = false
+                    }
+                },
+            )
+        } else {
+            CircularProgressIndicator(color = PloCareColor.GradientMain)
         }
     }
 }

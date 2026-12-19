@@ -3,11 +3,15 @@ package com.senplo.plocare.navigation
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.senplo.plocare.network.PloCareApi
+import com.senplo.plocare.network.PurifierSetup
 import com.senplo.plocare.ui.login.LoginScreen
 import com.senplo.plocare.ui.login.PartnerSignupScreen
 import com.senplo.plocare.ui.settings.CompletedSettingsStore
@@ -17,13 +21,24 @@ import com.senplo.plocare.ui.settings.settingsKey
 import com.senplo.plocare.ui.splash.SplashScreen
 import com.senplo.plocare.ui.theme.AppAudience
 import com.senplo.plocare.ui.theme.PloCareTheme
+import kotlinx.coroutines.flow.drop
 
 @Composable
 fun PloCareNavHost(
     navController: NavHostController = rememberNavController(),
     audience: AppAudience = AppAudience.USER,
     onAudienceChange: (AppAudience) -> Unit = {},
+    api: PloCareApi? = null,
 ) {
+    // Signing out or an expired session leaves the Consumer screens for the login screen.
+    LaunchedEffect(api, navController) {
+        api?.sessions?.session?.drop(1)?.collect { session ->
+            if (session == null) {
+                navController.leaveForLogin()
+            }
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = Route.Splash,
@@ -55,7 +70,8 @@ fun PloCareNavHost(
         composable<Route.Splash> {
             SplashScreen(
                 onSplashFinished = {
-                    navController.navigate(Route.Login) {
+                    val signedIn = api?.sessions?.current() != null
+                    navController.navigate(if (signedIn) Route.ConsumerMain else Route.Login) {
                         popUpTo<Route.Splash> { inclusive = true }
                     }
                 }
@@ -66,7 +82,8 @@ fun PloCareNavHost(
             LoginScreen(
                 audience = audience,
                 onAudienceChange = onAudienceChange,
-                onGoogleLoginSuccess = {
+                onGoogleSignedIn = { user ->
+                    api?.signIn(user)
                     onAudienceChange(AppAudience.USER)
                     navController.navigateKeepingLogin(Route.ConsumerMain)
                 },
@@ -87,18 +104,29 @@ fun PloCareNavHost(
             )
         }
 
-        consumerGraph(navController)
+        consumerGraph(navController, api)
         partnerGraph(navController)
 
         composable<Route.DeviceSettings> { entry ->
             val route = entry.toRoute<Route.DeviceSettings>()
             val audience = runCatching { AppAudience.valueOf(route.audience) }
                 .getOrDefault(AppAudience.USER)
+            // Only the Consumer wizard registers with the server; Partner visits have no server side yet.
+            val session = if (api != null && !route.isPartnerContext) {
+                navController.rememberConsumerSession(entry, api)
+            } else {
+                null
+            }
             PloCareTheme(audience = audience) {
                 SettingsWizardScreen(
                     context = route,
                     onBack = { navController.popBackStack() },
-                    onFinished = { navController.popBackStack() },
+                    onFinished = { purifierId ->
+                        if (purifierId != null) session?.selectAfterRefresh(purifierId)
+                        navController.popBackStack()
+                    },
+                    server = remember(session) { if (session != null && api != null) PurifierSetup(api) else null },
+                    purifier = session?.repository?.device(route.deviceId),
                     onOpenFlowTest = { deviceTitle ->
                         navController.navigate(
                             Route.FlowTest(
@@ -126,6 +154,13 @@ fun PloCareNavHost(
                 )
             }
         }
+    }
+}
+
+/** Back from the login screen then leaves the app. */
+internal fun NavHostController.leaveForLogin() {
+    navigate(Route.Login) {
+        popUpTo(graph.id) { inclusive = true }
     }
 }
 

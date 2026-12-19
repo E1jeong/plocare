@@ -6,7 +6,8 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
-// Kakao native app key stays in the untracked local.properties (kakao.nativeAppKey=...).
+// Kakao native app key (kakao.nativeAppKey) and the server address (plocare.apiBaseUrl; empty = sample data)
+// stay in the untracked local.properties.
 val localProperties = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
 }
@@ -38,6 +39,7 @@ android {
         versionCode = 1
         versionName = "1.0"
         resValue("string", "kakao_app_key", localProperties.getProperty("kakao.nativeAppKey", ""))
+        resValue("string", "plocare_api_base_url", localProperties.getProperty("plocare.apiBaseUrl", ""))
     }
     packaging {
         resources {

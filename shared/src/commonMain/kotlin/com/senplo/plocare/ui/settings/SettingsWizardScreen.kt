@@ -57,6 +57,12 @@ import com.senplo.plocare.scanner.CodeScannerView
 import com.senplo.plocare.sensor.NearbySensor
 import com.senplo.plocare.sensor.SensorSetupSession
 import com.senplo.plocare.sensor.rememberBluetoothPermission
+import com.senplo.plocare.domain.filter.PurifierDevice
+import com.senplo.plocare.navigation.NEW_PURIFIER_ID
+import com.senplo.plocare.network.ApiException
+import com.senplo.plocare.network.CreateClaimResponse
+import com.senplo.plocare.network.PurifierSetup
+import com.senplo.plocare.sensor.SensorLabel
 import com.senplo.plocare.sensor.scanSensors
 import com.senplo.plocare.sensor.sensorBleSupported
 import com.senplo.plocare.ui.components.PloCareBottomSheet
@@ -85,15 +91,24 @@ import plocare.shared.generated.resources.ic_chevron_forward
 fun SettingsWizardScreen(
     context: Route.DeviceSettings,
     onBack: () -> Unit,
-    onFinished: () -> Unit,
+    /** Gets the purifier's server ID, or null when the wizard runs without a server. */
+    onFinished: (purifierId: String?) -> Unit,
     onOpenFlowTest: (deviceTitle: String) -> Unit = {},
+    server: PurifierSetup? = null,
+    /** The purifier being set up as the server has it; null for a new one. */
+    purifier: PurifierDevice? = null,
 ) {
     SettingsWizard(
         context = context,
         onBack = onBack,
         onFinished = onFinished,
         onOpenFlowTest = onOpenFlowTest,
-        initialDraft = CompletedSettingsStore.get(context.settingsKey) ?: SettingsDraft(),
+        server = server,
+        initialDraft = if (server != null) {
+            serverSettingsDraft(purifier)
+        } else {
+            CompletedSettingsStore.get(context.settingsKey) ?: SettingsDraft()
+        },
     )
 }
 
@@ -108,8 +123,9 @@ internal val Route.DeviceSettings.settingsKey: String
 internal fun SettingsWizard(
     context: Route.DeviceSettings,
     onBack: () -> Unit,
-    onFinished: () -> Unit,
+    onFinished: (purifierId: String?) -> Unit,
     onOpenFlowTest: (deviceTitle: String) -> Unit = {},
+    server: PurifierSetup? = null,
     initialDraft: SettingsDraft = SettingsDraft(),
     initialManualModelOpen: Boolean = false,
     initialScanGuideOpen: Boolean = false,
@@ -118,6 +134,8 @@ internal fun SettingsWizard(
     var manualModelOpen by rememberSaveable { mutableStateOf(initialManualModelOpen) }
     var scanGuideOpen by rememberSaveable { mutableStateOf(initialScanGuideOpen) }
     var pressureSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var managementSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var purifierId by remember { mutableStateOf(context.deviceId.takeIf { it != NEW_PURIFIER_ID }) }
     var nearbySheetOpen by rememberSaveable { mutableStateOf(false) }
     var wifiSheetOpen by rememberSaveable { mutableStateOf(false) }
     var nearbyScan by remember { mutableStateOf<NearbyScan>(NearbyScan.Scanning) }
@@ -129,8 +147,33 @@ internal fun SettingsWizard(
     var task by remember { mutableStateOf<SensorTask?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
 
+    /** Saves the purifier and gets a claim before the sensor is touched, so a server problem shows up first. */
+    suspend fun PurifierSetup.claim(): CreateClaimResponse {
+        val input = checkNotNull(draft.setupInput(context.deviceNickname)) { "Model and management type are set by step 4" }
+        // A purifier registered by this wizard run stays "new" so that another model can still replace it.
+        val existing = context.deviceId.takeIf { it != NEW_PURIFIER_ID }
+        return createClaim(save(existing, input).also { purifierId = it })
+    }
+
+    suspend fun PurifierSetup.register(label: SensorLabel, claim: CreateClaimResponse) {
+        task = SensorTask.Working(SensorRequest.Register)
+        try {
+            setup.writeClaim(label, claim.claimToken)
+            awaitRegistration(claim.claimId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw RegistrationFailure(e)
+        }
+        draft = draft.accept(SensorRequest.Register)
+    }
+
     fun send(request: SensorRequest) {
         if (task is SensorTask.Working) return
+        if (draft.isOtherModel(request)) {
+            task = SensorTask.Failed(request, OTHER_MODEL_MESSAGE)
+            return
+        }
         if (!sensorBleSupported) {
             task = SensorTask.Failed(request, BLE_UNSUPPORTED_MESSAGE)
             return
@@ -153,16 +196,34 @@ internal fun SettingsWizard(
                             if (task == SensorTask.Working(request)) task = SensorTask.Working(request, found = true)
                         }.let { true }
                         is SensorRequest.Model -> setup.writeModel(label, request.code)
-                        is SensorRequest.Wifi -> setup.provisionWifi(label, request.ssid, request.password).let { true }
+                        is SensorRequest.Wifi -> {
+                            val claim = server?.claim()
+                            setup.provisionWifi(label, request.ssid, request.password, keepOpen = claim != null)
+                            draft = draft.accept(request)
+                            if (claim != null) server.register(label, claim)
+                            true
+                        }
+                        SensorRequest.Register -> {
+                            checkNotNull(server).let { it.register(label, it.claim()) }
+                            true
+                        }
                     }
                     if (accepted) {
-                        draft = draft.accept(request)
+                        // Wi-Fi and registration update the draft as each part succeeds.
+                        if (request.step != SettingsStep.NETWORK) draft = draft.accept(request)
                         null
                     } else {
                         SensorTask.Failed(request, MODEL_REJECTED_MESSAGE)
                     }
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: RegistrationFailure) {
+                    // Wi-Fi works, so `다시 시도` repeats only the registration.
+                    draft = draft.reject(SensorRequest.Register)
+                    SensorTask.Failed(SensorRequest.Register, e.reason.sensorFailureMessage())
+                } catch (e: ApiException) {
+                    // The server refused before the sensor got the request.
+                    SensorTask.Failed(request, e.sensorFailureMessage())
                 } catch (e: Exception) {
                     draft = draft.reject(request)
                     SensorTask.Failed(request, e.sensorFailureMessage())
@@ -232,6 +293,7 @@ internal fun SettingsWizard(
             when (context.deviceId) {
                 DashboardFixtures.KITCHEN_ID -> "우리 집 주방 정수기"
                 DashboardFixtures.OFFICE_ID -> "사무실 직수 정수기"
+                NEW_PURIFIER_ID -> "새 정수기"
                 else -> context.deviceId
             }
         }
@@ -262,7 +324,11 @@ internal fun SettingsWizard(
             onBackClick = { goBack() },
             // Figma keeps the `테스트` pill on step 1 only. It opens the in-house flow test once the wizard
             // has been finished and its values fill step 1 (user decision 2026-12-04).
-            onTestClick = if (draft.step == SettingsStep.PURIFIER && !manualModelOpen) ({ onOpenFlowTest(deviceTitle) }) else null,
+            onTestClick = if (draft.step == SettingsStep.PURIFIER && !manualModelOpen) ({
+                // The test screen shows the configured model from the store.
+                CompletedSettingsStore.save(context.settingsKey, draft)
+                onOpenFlowTest(deviceTitle)
+            }) else null,
             testEnabled = draft.isComplete(),
         )
 
@@ -276,7 +342,11 @@ internal fun SettingsWizard(
             WizardCard {
                 when {
                     manualModelOpen -> ManualModelContent()
-                    draft.step == SettingsStep.PURIFIER -> PurifierStepContent(draft) { pressureSheetOpen = true }
+                    draft.step == SettingsStep.PURIFIER -> PurifierStepContent(
+                        draft = draft,
+                        onPressureClick = { pressureSheetOpen = true },
+                        onManagementClick = { managementSheetOpen = true },
+                    )
                     draft.step == SettingsStep.SENSOR -> ScanStepContent(
                         title = "센서 연결",
                         guide = "센서에 붙은 QR 또는 바코드를 비춰 주세요",
@@ -342,10 +412,10 @@ internal fun SettingsWizard(
                     val request = manualModelRequest()
                     if (!draft.hasAccepted(request)) send(request)
                 }
-                draft.step == SettingsStep.PURIFIER -> Triple("다음", true) { scanGuideOpen = true }
+                draft.step == SettingsStep.PURIFIER -> Triple("다음", draft.canAdvance()) { scanGuideOpen = true }
                 draft.step == SettingsStep.NETWORK -> Triple("완료", draft.canAdvance() && task !is SensorTask.Working) {
-                    CompletedSettingsStore.save(context.settingsKey, draft)
-                    onFinished()
+                    if (server == null) CompletedSettingsStore.save(context.settingsKey, draft)
+                    onFinished(purifierId.takeIf { server != null })
                 }
                 else -> Triple("다음", draft.canAdvance() && task !is SensorTask.Working) { draft = draft.advance() }
             }
@@ -376,6 +446,17 @@ internal fun SettingsWizard(
             onSelect = { option ->
                 pressureSheetOpen = false
                 draft = draft.copy(pressure = option)
+            },
+        )
+    }
+
+    if (managementSheetOpen) {
+        ManagementSheet(
+            initial = draft.management,
+            onDismiss = { managementSheetOpen = false },
+            onSelect = { type ->
+                managementSheetOpen = false
+                draft = draft.copy(management = type)
             },
         )
     }
@@ -417,6 +498,9 @@ internal sealed interface NearbyScan {
     data class Failed(val message: String) : NearbyScan
 }
 
+/** A failure after the sensor joined Wi-Fi: only the server registration is missing. */
+private class RegistrationFailure(val reason: Exception) : Exception(reason)
+
 /** The BLE request in progress or the last failed one; success clears it and updates the draft. */
 private sealed interface SensorTask {
     val request: SensorRequest
@@ -451,7 +535,11 @@ private fun CardTitle(text: String) {
 
 // Step 1 (79:2246): pressure check and the model/filter summary
 @Composable
-private fun ColumnScope.PurifierStepContent(draft: SettingsDraft, onPressureClick: () -> Unit) {
+private fun ColumnScope.PurifierStepContent(
+    draft: SettingsDraft,
+    onPressureClick: () -> Unit,
+    onManagementClick: () -> Unit,
+) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -459,6 +547,16 @@ private fun ColumnScope.PurifierStepContent(draft: SettingsDraft, onPressureClic
         FieldGroup(label = "설정 압력") {
             SelectBox(label = "설정 압력", value = draft.pressure?.summary, placeholder = "압력을 선택해주세요", onClick = onPressureClick)
             HelpText("감압밸브에 적힌 압력(kgf/cm²)을 골라 주세요 • 바코드 없음")
+        }
+        // In-house field (user decision 2026-12-19): Figma has no management type in the wizard.
+        FieldGroup(label = "관리 유형") {
+            SelectBox(
+                label = "관리 유형",
+                value = draft.management?.let(::managementLabel),
+                placeholder = "관리 유형을 선택해주세요",
+                onClick = onManagementClick,
+            )
+            HelpText("관리 유형에 따라 필터 교체 주기가 달라져요")
         }
     }
     Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(colors.Black10))

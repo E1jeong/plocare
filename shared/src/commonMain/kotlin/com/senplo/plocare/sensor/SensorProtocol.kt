@@ -22,9 +22,13 @@ object SensorProtocol {
     const val EP_PROV_CTRL = "prov-ctrl"
 
     const val OP_RECALIB = 0x04
+    const val OP_SET_CLAIM = 0x07
     const val OP_REQ_DIAG = 0x21
     const val OP_REBOOT = 0x30
     const val OP_FACTORY_RESET = 0x31
+
+    internal const val RESULT_OK = 0
+    internal const val DETAIL_UNSUPPORTED = 3
 
     internal const val FRAME_MAGIC = 0x5A
     internal const val FRAME_VERSION = 1

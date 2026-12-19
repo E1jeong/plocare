@@ -48,7 +48,7 @@ import plocare.shared.generated.resources.ic_page_prev
 
 /**
  * Figma 12 내 문의 (120:1157). Rows and pages are Figma samples until inquiries are stored; there is
- * no detail screen, and the terms/privacy rows have no destination yet.
+ * no detail screen yet.
  */
 @Composable
 internal fun MyInquiriesScreen(

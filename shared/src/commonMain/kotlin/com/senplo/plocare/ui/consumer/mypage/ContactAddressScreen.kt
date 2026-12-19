@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,12 +48,13 @@ internal fun ContactAddressScreen(
     onBack: () -> Unit,
     onSave: (ContactAddressDraft) -> Unit,
     initial: ContactAddressDraft = ContactAddressDraft(),
-    onSearchAddress: () -> Unit = {},
     onOpenTerms: (ContactConsent) -> Unit = {},
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
-    var draft by remember { mutableStateOf(initial) }
+    // Saved, so opening a terms document does not lose the input.
+    var draft by rememberSaveable(stateSaver = ContactAddressDraftSaver) { mutableStateOf(initial) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
     val signature = remember { SignatureState() }
     val canSave = draft.hasContactBasics(requireName = false) && draft.hasRequiredAgreement(signature.isSigned)
 
@@ -109,7 +111,7 @@ internal fun ContactAddressScreen(
                     onAddressChange = { draft = draft.copy(address = it) },
                     addressDetail = draft.addressDetail,
                     onAddressDetailChange = { draft = draft.copy(addressDetail = it) },
-                    onSearchAddress = onSearchAddress,
+                    onSearchAddress = { searchOpen = true },
                 )
                 ContactNoteField(
                     label = "요청사항",
@@ -148,6 +150,16 @@ internal fun ContactAddressScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+
+    if (searchOpen) {
+        AddressSearchDialog(
+            onSelected = { address ->
+                draft = draft.copy(address = address)
+                searchOpen = false
+            },
+            onDismiss = { searchOpen = false },
+        )
     }
 }
 

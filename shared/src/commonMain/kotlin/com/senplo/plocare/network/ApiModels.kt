@@ -1,0 +1,154 @@
+package com.senplo.plocare.network
+
+import kotlinx.datetime.LocalDate
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+// Wire types of the `plocare-backend` contract (`openapi.json`). Units are integers as the server sends them:
+// mL, UTC seconds, and hundredths of kgf/cm². Null request fields are left out of the JSON.
+
+@Serializable
+enum class ApiManagementType {
+    @SerialName("self") SELF,
+    @SerialName("visit") VISIT,
+    @SerialName("visit_2m") VISIT_2M,
+    @SerialName("visit_4m") VISIT_4M,
+}
+
+@Serializable
+enum class ApiFiltrationType {
+    @SerialName("direct") DIRECT,
+    @SerialName("tank") TANK,
+}
+
+@Serializable
+enum class ApiFilterType {
+    @SerialName("sediment") SEDIMENT,
+    @SerialName("pre_carbon") PRE_CARBON,
+    @SerialName("post_carbon") POST_CARBON,
+    @SerialName("membrane") MEMBRANE,
+    @SerialName("composite") COMPOSITE,
+    @SerialName("unspecified") UNSPECIFIED,
+}
+
+@Serializable
+enum class ApiReplacementSource {
+    @SerialName("self") SELF,
+    @SerialName("partner") PARTNER,
+}
+
+@Serializable
+enum class ClaimStatus {
+    @SerialName("pending") PENDING,
+    @SerialName("registered") REGISTERED,
+    @SerialName("expired") EXPIRED,
+}
+
+@Serializable
+data class GoogleLoginRequest(@SerialName("id_token") val idToken: String)
+
+@Serializable
+data class LoginResponse(
+    @SerialName("session_token") val sessionToken: String,
+    @SerialName("expires_at") val expiresAt: Long,
+)
+
+@Serializable
+data class FilterInput(
+    val stage: Int,
+    val name: String,
+    @SerialName("filter_type") val filterType: ApiFilterType,
+    @SerialName("cycle_months") val cycleMonths: Int? = null,
+    @SerialName("rated_capacity_ml") val ratedCapacityMl: Long? = null,
+)
+
+@Serializable
+data class CreatePurifierRequest(
+    @SerialName("management_type") val managementType: ApiManagementType,
+    val nickname: String? = null,
+    @SerialName("model_code") val modelCode: String? = null,
+    @SerialName("prv_pressure_ckgf_cm2") val prvPressureCkgfCm2: Int? = null,
+    val filters: List<FilterInput>? = null,
+)
+
+@Serializable
+data class UpdatePurifierRequest(
+    @SerialName("management_type") val managementType: ApiManagementType? = null,
+    @SerialName("prv_pressure_ckgf_cm2") val prvPressureCkgfCm2: Int? = null,
+)
+
+@Serializable
+data class FilterResponse(
+    val id: String,
+    val stage: Int,
+    val name: String,
+    @SerialName("filter_type") val filterType: ApiFilterType,
+    @SerialName("cycle_months") val cycleMonths: Int?,
+    @SerialName("rated_capacity_ml") val ratedCapacityMl: Long?,
+    @SerialName("baseline_ml") val baselineMl: Long,
+    @SerialName("installed_on") val installedOn: LocalDate,
+)
+
+@Serializable
+data class PurifierSensorResponse(val id: String, val mac: String)
+
+@Serializable
+data class PurifierResponse(
+    val id: String,
+    val nickname: String?,
+    @SerialName("model_code") val modelCode: String?,
+    @SerialName("filtration_type") val filtrationType: ApiFiltrationType?,
+    @SerialName("management_type") val managementType: ApiManagementType,
+    @SerialName("prv_pressure_ckgf_cm2") val prvPressureCkgfCm2: Int?,
+    @SerialName("household_size") val householdSize: Int?,
+    @SerialName("installed_on") val installedOn: LocalDate?,
+    val filters: List<FilterResponse>,
+    val devices: List<PurifierSensorResponse>,
+    @SerialName("created_at") val createdAt: Long,
+)
+
+@Serializable
+data class DailyUsageResponse(val date: LocalDate, @SerialName("vol_ml") val volMl: Long)
+
+/** The app derives the per-filter dates itself from the same formulas, so it reads only the purifier totals. */
+@Serializable
+data class PurifierUsageResponse(
+    @SerialName("total_ml") val totalMl: Long,
+    @SerialName("today_ml") val todayMl: Long,
+    @SerialName("daily_avg_ml") val dailyAvgMl: Long,
+    @SerialName("recent_daily") val recentDaily: List<DailyUsageResponse>,
+    @SerialName("last_seen_at") val lastSeenAt: Long?,
+)
+
+@Serializable
+data class ReplacedFilterResponse(
+    val stage: Int,
+    val name: String,
+    @SerialName("filter_type") val filterType: ApiFilterType,
+)
+
+@Serializable
+data class ReplacementResponse(
+    @SerialName("replaced_on") val replacedOn: LocalDate,
+    val source: ApiReplacementSource,
+    @SerialName("total_ml") val totalMl: Long,
+    val filters: List<ReplacedFilterResponse>,
+)
+
+@Serializable
+data class CreateReplacementRequest(@SerialName("filter_ids") val filterIds: List<String>)
+
+@Serializable
+data class CreateClaimRequest(@SerialName("purifier_id") val purifierId: String)
+
+@Serializable
+data class CreateClaimResponse(
+    @SerialName("claim_id") val claimId: String,
+    @SerialName("claim_token") val claimToken: String,
+) {
+    // The token binds a sensor to the account; keep it out of logs.
+    override fun toString(): String = "CreateClaimResponse(claimId=$claimId)"
+}
+
+@Serializable
+data class ClaimStatusResponse(val status: ClaimStatus)

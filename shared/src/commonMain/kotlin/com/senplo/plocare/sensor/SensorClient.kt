@@ -83,6 +83,18 @@ class SensorClient(
     }
 
     /**
+     * Stores the server's claim token on the sensor (firmware `0.6.0`), which registers as soon as it is online.
+     * The ACK confirms only the storage; the server knows whether the registration worked.
+     */
+    suspend fun writeClaim(token: String) {
+        val ack = command(SensorProtocol.OP_SET_CLAIM, token.encodeToByteArray())
+        if (ack.result == SensorProtocol.RESULT_OK) return
+        close()
+        if (ack.detail == SensorProtocol.DETAIL_UNSUPPORTED) throw UnsupportedSensorException()
+        throw SensorException("SET_CLAIM failed: result ${ack.result}, detail ${ack.detail}")
+    }
+
+    /**
      * Sends the Wi-Fi credentials, applies them, and polls `prov-config` until the sensor joins the network.
      * On failure it sends the `prov-ctrl` reset (the sensor does not reset itself), so the same session can
      * try other credentials, and throws [WifiSetupException].

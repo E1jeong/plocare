@@ -50,6 +50,7 @@ import com.senplo.plocare.ui.components.PloCareButtonSize
 import com.senplo.plocare.ui.components.PloCareCheckMark
 import com.senplo.plocare.ui.components.PloCareDateCell
 import com.senplo.plocare.ui.components.PloCareDateCellState
+import com.senplo.plocare.ui.consumer.mypage.ContactAddressDraft
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.datetime.LocalDate
@@ -74,9 +75,12 @@ internal fun VisitRequestScreen(
     onRequested: (VisitRequestDraft) -> Unit,
     onSubmitted: () -> Unit,
     onChangeAddress: () -> Unit = {},
+    /** Null uses the sample contact. */
+    contact: ContactAddressDraft? = null,
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
+    val visitContact = remember(contact) { visitContact(contact) }
     val today = remember { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
     val calendarDays = remember(today) { visitCalendarDays(today) }
     val initialSelected = remember(preselectedFilterIds, snapshot.filters) {
@@ -129,7 +133,7 @@ internal fun VisitRequestScreen(
                 .padding(top = 12.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            AddressCard(onChangeAddress = onChangeAddress)
+            AddressCard(contact = visitContact, onChangeAddress = onChangeAddress)
             FilterChipsField(
                 snapshot = snapshot,
                 selectedIds = selectedFilterIds,
@@ -159,8 +163,8 @@ internal fun VisitRequestScreen(
                 onClick = {
                     onRequested(
                         VisitRequestDraft(
-                            contact = DEFAULT_VISIT_CONTACT_MASKED,
-                            address = "$DEFAULT_VISIT_ADDRESS $DEFAULT_VISIT_ADDRESS_DETAIL",
+                            contact = visitContact.phoneMasked,
+                            address = "${visitContact.address} ${visitContact.addressDetail}".trim(),
                             selectedFilterIds = selectedFilterIds.toSet(),
                             preferences = preferredDates.map { date ->
                                 VisitPreference(date, windows[date] ?: VisitTimeWindow.MORNING)
@@ -187,7 +191,7 @@ internal fun VisitRequestScreen(
 }
 
 @Composable
-private fun AddressCard(onChangeAddress: () -> Unit) {
+private fun AddressCard(contact: VisitContact, onChangeAddress: () -> Unit) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     Column(
@@ -203,9 +207,9 @@ private fun AddressCard(onChangeAddress: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(text = DEFAULT_VISIT_ADDRESS, style = typography.labelMidMedium, color = colors.TextMain)
+                Text(text = contact.address, style = typography.labelMidMedium, color = colors.TextMain)
                 Text(
-                    text = "$DEFAULT_VISIT_ADDRESS_DETAIL • $DEFAULT_VISIT_CONTACT_MASKED",
+                    text = listOf(contact.addressDetail, contact.phoneMasked).filter { it.isNotBlank() }.joinToString(" • "),
                     style = typography.labelSmall,
                     color = colors.Black50Muted,
                 )

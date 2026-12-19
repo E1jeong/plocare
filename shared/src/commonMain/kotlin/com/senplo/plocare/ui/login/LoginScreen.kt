@@ -60,6 +60,9 @@ import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareColors
 import com.senplo.plocare.ui.theme.PloCareTheme
 import com.senplo.plocare.ui.theme.rememberBrandFontFamily
+import com.senplo.plocare.network.ApiException
+import com.senplo.plocare.network.serverFailureMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
@@ -100,7 +103,8 @@ private fun SocialProvider.background(colors: PloCareColors): Color = when (this
 fun LoginScreen(
     audience: AppAudience,
     onAudienceChange: (AppAudience) -> Unit,
-    onGoogleLoginSuccess: (GoogleUser) -> Unit,
+    /** Runs after Google sign-in; a failure (server session) keeps the login screen open. */
+    onGoogleSignedIn: suspend (GoogleUser) -> Unit,
     onPartnerLoginSuccess: () -> Unit,
     onPartnerSignupClick: () -> Unit,
 ) {
@@ -168,15 +172,16 @@ fun LoginScreen(
                                 loginNotice = null
                                 coroutineScope.launch {
                                     googleAuthService.signIn()
-                                        .onSuccess(onGoogleLoginSuccess)
+                                        .mapCatching { onGoogleSignedIn(it) }
                                         .onFailure { error ->
+                                            if (error is CancellationException) throw error
                                             loginNoticeIsError = true
-                                            loginNotice = if (
-                                                error.message?.contains("[28444]") == true
-                                            ) {
-                                                "Google 로그인 설정이 아직 활성화되지 않았습니다."
-                                            } else {
-                                                "Google 로그인에 실패했습니다. 다시 시도해 주세요."
+                                            loginNotice = when {
+                                                error is ApiException.Offline || error is ApiException.Status ->
+                                                    error.serverFailureMessage()
+                                                error.message?.contains("[28444]") == true ->
+                                                    "Google 로그인 설정이 아직 활성화되지 않았습니다."
+                                                else -> "Google 로그인에 실패했습니다. 다시 시도해 주세요."
                                             }
                                         }
                                     isGoogleLoginInProgress = false

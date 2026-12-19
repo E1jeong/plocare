@@ -45,7 +45,9 @@ import com.senplo.plocare.ui.components.PloCareButton
 import com.senplo.plocare.ui.components.PloCareButtonSize
 import com.senplo.plocare.ui.components.PloCareButtonVariant
 import com.senplo.plocare.ui.components.PloCareCheckMark
+import com.senplo.plocare.ui.components.PloCareConfirmDialog
 import com.senplo.plocare.ui.components.PloCareSegmentedTab
+import com.senplo.plocare.ui.consumer.dashboard.AddPurifierSheet
 import com.senplo.plocare.ui.consumer.dashboard.usagePercentLabel
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
@@ -63,7 +65,11 @@ fun FilterPurchaseScreen(
     onBack: () -> Unit,
     onConfirmed: () -> Unit,
     onChangeModel: () -> Unit = {},
+    /** Non-null for a registered purifier, whose model is fixed: `변경` then offers to register another purifier. */
+    onAddPurifier: ((nickname: String) -> Unit)? = null,
 ) {
+    var modelFixedOpen by rememberSaveable { mutableStateOf(false) }
+    var addSheetOpen by rememberSaveable { mutableStateOf(false) }
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     val initialSelected = remember(preselectedFilterIds, snapshot.filters) {
@@ -73,6 +79,23 @@ fun FilterPurchaseScreen(
     var mode by rememberSaveable { mutableStateOf(FilterSupplyMode.SUBSCRIPTION) }
     var confirmed by rememberSaveable { mutableStateOf(false) }
     val total = purchaseSubtotalKrw(selectedFilterIds.size, mode)
+
+    if (modelFixedOpen) {
+        PloCareConfirmDialog(
+            title = "모델은 바꿀 수 없어요",
+            message = "사용량과 필터 기록이 이 모델에 맞춰져 있어요.\n정수기를 바꿨다면 새로 추가해 주세요",
+            dismissText = "닫기",
+            confirmText = "정수기 추가",
+            onDismiss = { modelFixedOpen = false },
+            onConfirm = {
+                modelFixedOpen = false
+                addSheetOpen = true
+            },
+        )
+    }
+    if (addSheetOpen) {
+        AddPurifierSheet(onDismiss = { addSheetOpen = false }, onAdd = onAddPurifier)
+    }
 
     Column(
         modifier = Modifier
@@ -88,7 +111,10 @@ fun FilterPurchaseScreen(
                 .padding(top = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(32.dp),
         ) {
-            ModelSection(snapshot = snapshot, onChangeModel = onChangeModel)
+            ModelSection(
+                snapshot = snapshot,
+                onChangeModel = { if (onAddPurifier == null) onChangeModel() else modelFixedOpen = true },
+            )
             Column(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

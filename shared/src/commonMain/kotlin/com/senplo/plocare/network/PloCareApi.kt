@@ -1,0 +1,141 @@
+package com.senplo.plocare.network
+
+import com.senplo.plocare.auth.AppSession
+import com.senplo.plocare.auth.GoogleUser
+import com.senplo.plocare.auth.SessionStore
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
+
+sealed class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause) {
+    /** No answer from the server: no network, a wrong address, or a timeout. */
+    class Offline(cause: Throwable) : ApiException("Server unreachable", cause)
+
+    /** The session (or, on login, the Google token) is not accepted. */
+    class Unauthorized : ApiException("Not authorized")
+
+    class Status(val code: Int) : ApiException("Server answered $code")
+
+    class Unexpected(cause: Throwable) : ApiException("Unreadable server answer", cause)
+}
+
+/**
+ * App routes of `plocare-backend`; the contract is its `openapi.json`. A `401` on a signed-in call clears the
+ * session, which sends the app back to the login screen.
+ */
+class PloCareApi(
+    private val client: HttpClient,
+    baseUrl: String,
+    val sessions: SessionStore,
+) {
+    private val baseUrl = baseUrl.trimEnd('/')
+
+    /** Exchanges the Google ID token for a server session and keeps it. */
+    suspend fun signIn(user: GoogleUser) {
+        val response = send(HttpMethod.Post, "/v1/auth/google", GoogleLoginRequest(user.idToken), token = null)
+        val login = response.read<LoginResponse>()
+        sessions.save(AppSession(login.sessionToken, login.expiresAt, user.displayName, user.email))
+    }
+
+    /** Signs out on this phone in every case; without a connection the server session ends at its expiry. */
+    suspend fun signOut() {
+        val token = sessions.current()?.token
+        try {
+            if (token != null) send(HttpMethod.Post, "/v1/auth/logout", token = token)
+        } catch (_: ApiException) {
+            // The local sign-out below does not depend on the server.
+        } finally {
+            sessions.clear()
+        }
+    }
+
+    /** Deletes the account with everything in it and signs out on this phone. */
+    suspend fun deleteAccount() {
+        authorized(HttpMethod.Delete, "/v1/auth/account")
+        sessions.clear()
+    }
+
+    suspend fun purifiers(): List<PurifierResponse> = authorized(HttpMethod.Get, "/v1/purifiers").read()
+
+    suspend fun createPurifier(request: CreatePurifierRequest): PurifierResponse =
+        authorized(HttpMethod.Post, "/v1/purifiers", request).read()
+
+    suspend fun updatePurifier(id: String, request: UpdatePurifierRequest): PurifierResponse =
+        authorized(HttpMethod.Patch, "/v1/purifiers/$id", request).read()
+
+    suspend fun deletePurifier(id: String) {
+        authorized(HttpMethod.Delete, "/v1/purifiers/$id")
+    }
+
+    suspend fun usage(purifierId: String): PurifierUsageResponse =
+        authorized(HttpMethod.Get, "/v1/purifiers/$purifierId/usage").read()
+
+    suspend fun replacements(purifierId: String): List<ReplacementResponse> =
+        authorized(HttpMethod.Get, "/v1/purifiers/$purifierId/replacements").read()
+
+    suspend fun replaceFilters(purifierId: String, filterIds: List<String>): PurifierResponse =
+        authorized(HttpMethod.Post, "/v1/purifiers/$purifierId/replacements", CreateReplacementRequest(filterIds)).read()
+
+    suspend fun createClaim(purifierId: String): CreateClaimResponse =
+        authorized(HttpMethod.Post, "/v1/devices/claims", CreateClaimRequest(purifierId)).read()
+
+    suspend fun claimStatus(claimId: String): ClaimStatus =
+        authorized(HttpMethod.Get, "/v1/devices/claims/$claimId").read<ClaimStatusResponse>().status
+
+    private suspend fun authorized(method: HttpMethod, path: String, body: Any? = null): HttpResponse {
+        val token = sessions.current()?.token ?: throw ApiException.Unauthorized()
+        return try {
+            send(method, path, body, token)
+        } catch (e: ApiException.Unauthorized) {
+            // A late answer to an old token must not end a newer session.
+            if (sessions.session.value?.token == token) sessions.clear()
+            throw e
+        }
+    }
+
+    private suspend fun send(method: HttpMethod, path: String, body: Any? = null, token: String?): HttpResponse {
+        val response = try {
+            client.request(baseUrl + path) {
+                this.method = method
+                if (token != null) bearerAuth(token)
+                if (body != null) {
+                    contentType(ContentType.Application.Json)
+                    setBody(body)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw ApiException.Offline(e)
+        }
+        return when {
+            response.status.isSuccess() -> response
+            response.status == HttpStatusCode.Unauthorized -> throw ApiException.Unauthorized()
+            else -> throw ApiException.Status(response.status.value)
+        }
+    }
+
+    private suspend inline fun <reified T> HttpResponse.read(): T = try {
+        body()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        throw ApiException.Unexpected(e)
+    }
+}
+
+/** Korean message for a failed server call. */
+fun Throwable.serverFailureMessage(): String = when (this) {
+    is ApiException.Offline -> "서버에 연결하지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요."
+    is ApiException.Unauthorized -> "로그인이 만료됐어요. 다시 로그인해 주세요."
+    else -> "서버에서 처리하지 못했어요. 잠시 후 다시 시도해 주세요."
+}

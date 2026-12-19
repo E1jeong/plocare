@@ -2,6 +2,9 @@ package com.senplo.plocare.navigation
 
 import kotlinx.serialization.Serializable
 
+/** [Route.DeviceSettings.deviceId] of a purifier the wizard will register. */
+const val NEW_PURIFIER_ID = ""
+
 sealed interface Route {
     @Serializable
     data object Splash : Route
@@ -26,7 +29,16 @@ sealed interface Route {
     ) : Route
 
     @Serializable
+    data object ProfileEdit : Route
+
+    @Serializable
     data object ContactAddress : Route
+
+    /** [document] is a `TermsDocument` name. */
+    @Serializable
+    data class Terms(
+        val document: String,
+    ) : Route
 
     @Serializable
     data object Inquiry : Route

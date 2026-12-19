@@ -38,10 +38,25 @@ class SensorSetupSession(
     /** Returns false when the sensor rejects the code. */
     suspend fun writeModel(label: SensorLabel, code: String): Boolean = withClient(label) { it.writeModel(code) }
 
-    /** Throws [WifiSetupException] when the sensor cannot join; the session then stays open for a retry. */
-    suspend fun provisionWifi(label: SensorLabel, ssid: String, password: String, pollInterval: Duration = 1.seconds) {
+    /**
+     * Throws [WifiSetupException] when the sensor cannot join; the session then stays open for a retry.
+     * [keepOpen] leaves the link up after success, for [writeClaim] on the same link.
+     */
+    suspend fun provisionWifi(
+        label: SensorLabel,
+        ssid: String,
+        password: String,
+        pollInterval: Duration = 1.seconds,
+        keepOpen: Boolean = false,
+    ) {
         withClient(label) { it.provisionWifi(ssid, password, pollInterval = pollInterval) }
-        mutex.withLock { closeClient() }
+        if (!keepOpen) close()
+    }
+
+    /** Hands the server's claim token to the sensor and closes the link; the setup over BLE ends here. */
+    suspend fun writeClaim(label: SensorLabel, token: String) {
+        withClient(label) { it.writeClaim(token) }
+        close()
     }
 
     suspend fun close(): Unit = mutex.withLock { closeClient() }

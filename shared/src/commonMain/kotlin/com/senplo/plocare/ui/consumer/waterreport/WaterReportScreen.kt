@@ -205,6 +205,23 @@ private const val CHART_DAYS = 14
 @Composable
 private fun UsageChart(dailyUsageL: List<Double>, description: String) {
     val colors = PloCareColor
+    if (dailyUsageL.all { it <= 0.0 }) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.White, RoundedCornerShape(12.dp))
+                .padding(horizontal = 18.dp, vertical = 16.dp)
+                .height(54.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "아직 사용 기록이 없어요",
+                style = PloCareTheme.typography.labelMidMedium,
+                color = colors.Black50Muted,
+            )
+        }
+        return
+    }
     val maxL = dailyUsageL.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
     // Fewer than 14 days leaves the oldest slots empty so today stays at the right edge.
     val slots = List(CHART_DAYS - dailyUsageL.size.coerceAtMost(CHART_DAYS)) { 0.0 } + dailyUsageL

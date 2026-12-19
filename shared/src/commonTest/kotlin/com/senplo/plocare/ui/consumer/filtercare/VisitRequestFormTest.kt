@@ -1,11 +1,12 @@
 package com.senplo.plocare.ui.consumer.filtercare
 
-import kotlinx.datetime.DayOfWeek
-import kotlinx.datetime.LocalDate
+import com.senplo.plocare.ui.consumer.mypage.ContactAddressDraft
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
 
 class VisitRequestFormTest {
     private val thursday = LocalDate(2026, 9, 10)
@@ -59,5 +60,12 @@ class VisitRequestFormTest {
         assertEquals("kitchen-1,kitchen-2", encodeVisitFilterIds(listOf("kitchen-1", "kitchen-2")))
         assertEquals(listOf("kitchen-1", "kitchen-2"), decodeVisitFilterIds("kitchen-1,kitchen-2"))
         assertEquals(emptyList(), decodeVisitFilterIds(""))
+    }
+
+    @Test
+    fun visitUsesTheRegisteredContactWithAMaskedNumber() {
+        val saved = ContactAddressDraft(phoneDigits = "01011112222", address = "서울 중구 세종대로 110", addressDetail = "2층")
+        assertEquals(VisitContact("서울 중구 세종대로 110", "2층", "010-****-2222"), visitContact(saved))
+        assertEquals(DEFAULT_VISIT_CONTACT_MASKED, visitContact(null).phoneMasked)
     }
 }

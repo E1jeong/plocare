@@ -1,11 +1,14 @@
 package com.senplo.plocare.ui.settings
 
+import com.senplo.plocare.domain.filter.DashboardFixtures
+import com.senplo.plocare.domain.filter.ManagementType
 import com.senplo.plocare.navigation.Route
 import com.senplo.plocare.sensor.SensorLabel
 import com.senplo.plocare.sensor.SensorNotFoundException
 import com.senplo.plocare.sensor.SensorSessionException
 import com.senplo.plocare.sensor.WifiFailure
 import com.senplo.plocare.sensor.WifiSetupException
+import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -13,6 +16,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 class SettingsWizardFormTest {
     private val LABEL = """{"ver":"v1","name":"SENPLO_E0EFF4","pop":"abcd1234","transport":"ble"}"""
@@ -223,5 +227,50 @@ class SettingsWizardFormTest {
         assertEquals(SensorRequest.Wifi("iptime_2G", "pw123456"), manualWifiRequest("iptime_2G", "pw123456"))
         assertEquals(SensorRequest.Wifi("guest", ""), manualWifiRequest("guest", ""))
         assertNull(manualWifiRequest("  ", "pw123456"))
+    }
+
+    @Test
+    fun serverSetupNeedsManagementTypeAndConfirmedRegistration() {
+        val start = serverSettingsDraft(null)
+        assertFalse(start.canAdvance())
+        assertNull(start.setupInput("주방"))
+        val typed = start.copy(management = ManagementType.VISIT_2M, pressure = PressureOption.UNKNOWN)
+        assertTrue(typed.canAdvance())
+
+        val connected = typed.accept(SensorRequest.Connect(SensorLabel("SENPLO_E0EFF4", "abcd1234")))
+            .accept(SensorRequest.Model("CHP-7300R", sampleModelChoice, scanned = true))
+        val input = assertNotNull(connected.setupInput("주방"))
+        assertEquals("CHP-7300R", input.modelCode)
+        assertEquals(ManagementType.VISIT_2M, input.managementType)
+        assertEquals(2.0, input.pressureKgf)
+        assertEquals(4, input.filters.size)
+        assertNull(assertNotNull(connected.setupInput("")).nickname)
+
+        val online = connected.copy(step = SettingsStep.NETWORK).accept(SensorRequest.Wifi("Home", "pw"))
+        assertFalse(online.canAdvance())
+        assertFalse(online.isComplete())
+        val registered = online.accept(SensorRequest.Register)
+        assertTrue(registered.canAdvance())
+        assertTrue(registered.isComplete())
+        // Another network or a failed retry needs a new confirmation.
+        assertFalse(registered.accept(SensorRequest.Wifi("Office", "pw")).canAdvance())
+        assertFalse(registered.reject(SensorRequest.Register).canAdvance())
+        assertEquals("Home", registered.reject(SensorRequest.Register).wifiSsid)
+    }
+
+    @Test
+    fun registeredPurifierPrefillsTheWizardAndKeepsItsModel() {
+        val device = DashboardFixtures.kitchenPurifier(LocalDate(2026, 12, 19), Instant.parse("2026-12-19T03:00:00Z"))
+            .copy(managementType = ManagementType.SELF, prvPressureKgf = 2.5, hasRegisteredSensor = true)
+        val draft = serverSettingsDraft(device)
+        assertEquals(PressureOption.KGF_2_5, draft.pressure)
+        assertEquals(ManagementType.SELF, draft.management)
+        assertEquals("A-IN900", draft.model?.modelName)
+        assertTrue(draft.isComplete())
+        assertFalse(draft.isOtherModel(manualModelRequest()))
+        assertTrue(draft.isOtherModel(SensorRequest.Model("CHP-7300R", sampleModelChoice, scanned = true)))
+        // A new purifier takes any model.
+        assertFalse(serverSettingsDraft(null).isOtherModel(SensorRequest.Model("CHP-7300R", sampleModelChoice, scanned = true)))
+        assertNull(serverSettingsDraft(device.copy(prvPressureKgf = null)).pressure)
     }
 }

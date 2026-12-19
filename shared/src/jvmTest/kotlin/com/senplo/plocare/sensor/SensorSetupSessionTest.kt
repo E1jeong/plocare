@@ -106,6 +106,23 @@ class SensorSetupSessionTest {
         setup.close()
     }
 
+    @Test
+    fun claimTokenGoesOverTheWifiLinkAndClosesIt(): Unit = runBlocking {
+        val token = "A".repeat(32)
+        val links = Links { FakeSensor("abcd1234") }
+        val setup = SensorSetupSession(links::connect)
+        setup.connect(label)
+        setup.provisionWifi(label, "Home", "secret", pollInterval = POLL, keepOpen = true)
+        assertTrue(!links.opened.single().closed)
+        setup.writeClaim(label, token)
+        assertEquals(token, links.opened.single().claimToken)
+        assertTrue(links.opened.single().closed)
+
+        val old = Links { FakeSensor("abcd1234", supportsClaim = false) }
+        assertFailsWith<UnsupportedSensorException> { SensorSetupSession(old::connect).writeClaim(label, token) }
+        assertTrue(old.opened.single().closed)
+    }
+
     private companion object {
         val POLL = kotlin.time.Duration.parse("1ms")
     }

@@ -1,0 +1,26 @@
+package com.senplo.plocare.network
+
+import com.senplo.plocare.domain.filter.PurifierDevice
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+
+/** The signed-in user's purifiers on the server, as the domain model the Consumer screens use. */
+class PurifierServer(private val api: PloCareApi) {
+    /** Every purifier with its usage and replacement history, newest first. */
+    suspend fun load(): List<PurifierDevice> = coroutineScope {
+        api.purifiers().map { purifier ->
+            async {
+                val usage = async { api.usage(purifier.id) }
+                val replacements = async { api.replacements(purifier.id) }
+                purifier.toDevice(usage.await(), replacements.await())
+            }
+        }.awaitAll()
+    }
+
+    suspend fun remove(purifierId: String) = api.deletePurifier(purifierId)
+
+    suspend fun replaceFilters(purifierId: String, filterIds: List<String>) {
+        api.replaceFilters(purifierId, filterIds)
+    }
+}

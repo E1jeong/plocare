@@ -14,6 +14,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
 import com.senplo.plocare.navigation.PloCareNavHost
+import com.senplo.plocare.network.PloCareApi
 import com.senplo.plocare.ui.theme.AppAudience
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
@@ -22,6 +23,8 @@ import com.senplo.plocare.ui.theme.PloCareTheme
 @Preview
 fun App(
     onNavHostReady: suspend (NavController) -> Unit = {},
+    /** Null runs the Consumer app on sample data (Web demo, or no server address configured). */
+    api: PloCareApi? = null,
 ) {
     var audience by remember { mutableStateOf(AppAudience.USER) }
     val navController = rememberNavController()
@@ -36,6 +39,7 @@ fun App(
                 navController = navController,
                 audience = audience,
                 onAudienceChange = { audience = it },
+                api = api,
             )
         }
     }

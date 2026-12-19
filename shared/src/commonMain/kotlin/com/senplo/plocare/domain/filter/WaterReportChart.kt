@@ -20,10 +20,18 @@ data class WaterReportHistoryItem(
 )
 
 fun buildWaterReportChart(device: PurifierDevice): WaterReportChart {
-    val window = device.recentDailyUsageL.takeLast(14)
+    val todayL = device.todayUsageL
+    // Server data: the average covers complete days only, so a partial today does not lower it.
+    val averaged = if (todayL == null) device.recentDailyUsageL.takeLast(14) else device.recentDailyUsageL
+    val window = if (todayL == null) {
+        device.recentDailyUsageL.takeLast(14)
+    } else {
+        device.recentDailyUsageL.takeLast(13) + todayL
+    }
     return WaterReportChart(
         dailyUsageL = window,
-        averageL = FilterLifeCalculator.dailyAverage(window),
+        // The measured average: the 1 L/day floor of FilterLifeCalculator is only for the replacement forecast.
+        averageL = if (averaged.isEmpty()) 0.0 else averaged.average(),
         todayL = window.lastOrNull() ?: 0.0,
         periodSumL = window.sum(),
         periodDays = window.size,
@@ -32,7 +40,10 @@ fun buildWaterReportChart(device: PurifierDevice): WaterReportChart {
 
 fun buildWaterReportHistory(device: PurifierDevice): List<WaterReportHistoryItem> =
     device.replacementHistory.map { record ->
-        val filters = record.filterIds.mapNotNull { id -> device.filters.find { it.id == id } }
+        val filters = record.filters.ifEmpty {
+            record.filterIds.mapNotNull { id -> device.filters.find { it.id == id } }
+                .map { ReplacedFilter(it.stage, it.name, it.filterType) }
+        }
         val title = when (filters.size) {
             0 -> "필터 교체"
             1 -> filters.single().let { "${it.stage}단 ${it.name}" }

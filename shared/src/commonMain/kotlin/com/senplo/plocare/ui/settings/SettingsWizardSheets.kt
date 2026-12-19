@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.senplo.plocare.domain.filter.ManagementType
 import com.senplo.plocare.ui.components.PloCareBottomSheet
 import com.senplo.plocare.ui.components.PloCareButton
 import com.senplo.plocare.ui.components.PloCareButtonSize
@@ -107,17 +108,54 @@ internal fun PressureSheet(
     initial: PressureOption?,
     onDismiss: () -> Unit,
     onSelect: (PressureOption) -> Unit,
+) = OptionSheet(
+    title = "설정 압력 선택",
+    subtitle = "감압밸브에 적힌 압력을 골라 주세요",
+    options = PressureOption.entries,
+    label = { it.label },
+    caption = { it.caption },
+    initial = initial,
+    onDismiss = onDismiss,
+    onSelect = onSelect,
+)
+
+/** No draft yet: the management type reuses the pressure sheet's frame. */
+@Composable
+internal fun ManagementSheet(
+    initial: ManagementType?,
+    onDismiss: () -> Unit,
+    onSelect: (ManagementType) -> Unit,
+) = OptionSheet(
+    title = "관리 유형 선택",
+    subtitle = "정수기를 어떻게 관리하는지 골라 주세요",
+    options = managementOptions,
+    label = ::managementLabel,
+    initial = initial,
+    onDismiss = onDismiss,
+    onSelect = onSelect,
+)
+
+@Composable
+private fun <T : Any> OptionSheet(
+    title: String,
+    subtitle: String,
+    options: List<T>,
+    label: (T) -> String,
+    initial: T?,
+    onDismiss: () -> Unit,
+    onSelect: (T) -> Unit,
+    caption: (T) -> String? = { null },
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     var selected by rememberSaveable { mutableStateOf(initial) }
 
-    WizardSheet(title = "설정 압력 선택", subtitle = "감압밸브에 적힌 압력을 골라 주세요", onDismiss = onDismiss) {
+    WizardSheet(title = title, subtitle = subtitle, onDismiss = onDismiss) {
         Column(
             modifier = Modifier.selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            PressureOption.entries.forEach { option ->
+            options.forEach { option ->
                 val isSelected = option == selected
                 val shape = RoundedCornerShape(12.dp)
                 Row(
@@ -134,13 +172,13 @@ internal fun PressureSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = option.label,
+                            text = label(option),
                             style = typography.bodyLarge.copy(
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             ),
                             color = colors.TextMain,
                         )
-                        option.caption?.let {
+                        caption(option)?.let {
                             Text(text = it, style = typography.labelMidMedium, color = colors.Black50Muted)
                         }
                     }

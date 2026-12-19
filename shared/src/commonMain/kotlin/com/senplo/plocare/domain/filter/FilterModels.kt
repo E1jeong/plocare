@@ -118,12 +118,18 @@ enum class ReplacementSource {
     PARTNER,
 }
 
+/** A filter as it was when it was replaced. */
+data class ReplacedFilter(val stage: Int, val name: String, val filterType: FilterType)
+
 data class FilterReplacementRecord(
     val replacedOn: LocalDate,
+    /** Current filters of a local record; empty for a server record, whose filter IDs end with the replacement. */
     val filterIds: List<String>,
     val source: ReplacementSource,
     val technicianMaskedName: String? = null,
     val cumulativeL: Double,
+    /** Set by server records; local records look [filterIds] up instead. */
+    val filters: List<ReplacedFilter> = emptyList(),
 )
 
 data class PurifierDevice(
@@ -133,6 +139,7 @@ data class PurifierDevice(
     val householdSize: Int,
     val totalCumulativeL: Double,
     val dailyAvgL: Double,
+    /** Oldest first. The last entry is today unless [todayUsageL] is set. */
     val recentDailyUsageL: List<Double>,
     val lastTelemetryAt: Instant,
     val filters: List<FilterCartridge>,
@@ -143,7 +150,11 @@ data class PurifierDevice(
     val modelCode: String = "",
     val filtrationType: FiltrationType = FiltrationType.DIRECT,
     val managementType: ManagementType = ManagementType.SELF,
-    val prvPressureKgf: Double = 2.0,
+    /** Null when the user did not choose one. */
+    val prvPressureKgf: Double? = 2.0,
+    /** Usage so far today when [recentDailyUsageL] holds only complete days (server data). */
+    val todayUsageL: Double? = null,
+    val hasRegisteredSensor: Boolean = false,
 ) {
     val supportsSinglePourReadout: Boolean
         get() = filtrationType.supportsSinglePourReadout

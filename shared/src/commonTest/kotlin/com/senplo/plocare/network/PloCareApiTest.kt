@@ -1,0 +1,266 @@
+package com.senplo.plocare.network
+
+import androidx.lifecycle.SavedStateHandle
+import com.russhwolf.settings.MapSettings
+import com.russhwolf.settings.Settings
+import com.senplo.plocare.auth.AppSession
+import com.senplo.plocare.auth.GoogleUser
+import com.senplo.plocare.auth.SessionStore
+import com.senplo.plocare.domain.filter.FilterType
+import com.senplo.plocare.domain.filter.ManagementType
+import com.senplo.plocare.domain.filter.ReplacementSource
+import com.senplo.plocare.domain.filter.buildWaterReportChart
+import com.senplo.plocare.domain.filter.buildWaterReportHistory
+import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
+import com.senplo.plocare.ui.consumer.DeviceLoadState
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
+
+private const val NOW = 1_797_400_000L
+
+private class Answer(val status: Int, val body: String = "")
+
+/** Scripted server: answers by `METHOD /path` and records what it was sent. */
+private class FakeServer(settings: Settings = MapSettings(), signedIn: Boolean = true) {
+    val answers = mutableMapOf<String, ArrayDeque<Answer>>()
+    val calls = mutableListOf<String>()
+    val bodies = mutableMapOf<String, String>()
+    var lastAuthorization: String? = null
+    var offline = false
+    val sessions = SessionStore(settings) { NOW }
+    private val client = HttpClientFactory.configure(
+        HttpClient(
+            MockEngine { request ->
+                if (offline) throw IllegalStateException("no route to host")
+                val key = "${request.method.value} ${request.url.encodedPath}"
+                calls += key
+                lastAuthorization = request.headers[HttpHeaders.Authorization]
+                bodies[key] = request.body.toByteArray().decodeToString()
+                val queue = answers[key] ?: error("unexpected $key")
+                // The last answer repeats.
+                val answer = if (queue.size > 1) queue.removeFirst() else queue.first()
+                respond(answer.body, HttpStatusCode.fromValue(answer.status), headersOf(HttpHeaders.ContentType, "application/json"))
+            },
+        ),
+    )
+    val api = PloCareApi(client, "http://server:3000/", sessions)
+
+    init {
+        if (signedIn) sessions.save(AppSession("session-1", NOW + 100))
+    }
+
+    fun on(key: String, vararg answer: Answer) {
+        answers[key] = ArrayDeque(answer.toList())
+    }
+}
+
+private const val PURIFIER = """{"id":"p1","nickname":null,"model_code":"A-IN900","catalog_model_id":null,
+ "filtration_type":null,"management_type":"visit_2m","prv_pressure_ckgf_cm2":250,"household_size":null,"address":null,
+ "installed_on":"2026-12-01","filters":[{"id":"f1","stage":1,"name":"세디먼트","filter_type":"sediment","cycle_months":4,
+ "rated_capacity_ml":1500000,"baseline_ml":2000,"installed_on":"2026-12-01"}],
+ "devices":[{"id":"d1","mac":"A1B2C3E0EFF4"}],"created_at":1797300000}"""
+
+private const val USAGE = """{"purifier_id":"p1","total_ml":12500,"today_ml":500,"daily_avg_ml":2500,
+ "recent_daily":[{"date":"2026-12-17","vol_ml":2000},{"date":"2026-12-18","vol_ml":3000}],"last_seen_at":1797399000,"filters":[]}"""
+
+private const val HISTORY = """[{"replaced_on":"2026-12-10","source":"self","total_ml":9000,
+ "filters":[{"stage":1,"name":"세디먼트","filter_type":"sediment"},{"stage":2,"name":"프리카본","filter_type":"pre_carbon"}]}]"""
+
+class PloCareApiTest {
+    private val input = PurifierSetupInput(
+        nickname = " 주방 ",
+        modelCode = "A-IN900",
+        managementType = ManagementType.VISIT_2M,
+        pressureKgf = 2.0,
+        filters = listOf(PurifierSetupFilter(1, "세디먼트", FilterType.SEDIMENT, 1_500.0), PurifierSetupFilter(2, "기타", FilterType.UNSPECIFIED, null)),
+    )
+
+    @Test
+    fun signInKeepsTheSessionAcrossRestarts() = runTest {
+        val settings = MapSettings()
+        val server = FakeServer(settings, signedIn = false)
+        server.on("POST /v1/auth/google", Answer(200, """{"session_token":"s-9","expires_at":${NOW + 10},"user_id":"u1"}"""))
+        server.api.signIn(GoogleUser("google-token", "kim@x.kr", "김수정"))
+
+        assertEquals("""{"id_token":"google-token"}""", server.bodies["POST /v1/auth/google"])
+        assertNull(server.lastAuthorization)
+        val restored = assertNotNull(SessionStore(settings) { NOW }.current())
+        assertEquals("s-9", restored.token)
+        assertEquals("김수정", restored.displayName)
+        assertTrue("s-9" !in restored.toString())
+        assertNull(SessionStore(settings) { NOW + 10 }.current())
+    }
+
+    @Test
+    fun refusedGoogleTokenAndServerFailuresAreTold() = runTest {
+        val server = FakeServer(signedIn = false)
+        server.on("POST /v1/auth/google", Answer(401), Answer(503))
+        assertFailsWith<ApiException.Unauthorized> { server.api.signIn(GoogleUser("x")) }
+        assertEquals(503, assertFailsWith<ApiException.Status> { server.api.signIn(GoogleUser("x")) }.code)
+        server.offline = true
+        assertFailsWith<ApiException.Offline> { server.api.signIn(GoogleUser("x")) }
+        assertNull(server.sessions.current())
+    }
+
+    @Test
+    fun revokedSessionSignsOut() = runTest {
+        val server = FakeServer()
+        server.on("GET /v1/purifiers", Answer(401))
+        assertFailsWith<ApiException.Unauthorized> { server.api.purifiers() }
+        assertEquals("Bearer session-1", server.lastAuthorization)
+        assertNull(server.sessions.session.value)
+    }
+
+    @Test
+    fun signOutWorksWithoutAConnection() = runTest {
+        val server = FakeServer()
+        server.offline = true
+        server.api.signOut()
+        assertNull(server.sessions.session.value)
+    }
+
+    @Test
+    fun serverPurifierBecomesTheDomainModel() = runTest {
+        val server = FakeServer()
+        server.on("GET /v1/purifiers", Answer(200, "[$PURIFIER]"))
+        server.on("GET /v1/purifiers/p1/usage", Answer(200, USAGE))
+        server.on("GET /v1/purifiers/p1/replacements", Answer(200, HISTORY))
+        val device = PurifierServer(server.api).load().single()
+
+        assertEquals(DEFAULT_PURIFIER_NAME, device.nickname)
+        assertEquals(LocalDate(2026, 12, 1), device.installedOn)
+        assertEquals(12.5, device.totalCumulativeL)
+        assertEquals(ManagementType.VISIT_2M, device.managementType)
+        assertEquals(2.5, device.prvPressureKgf)
+        assertEquals(Instant.fromEpochSeconds(1_797_399_000), device.lastTelemetryAt)
+        assertTrue(device.hasRegisteredSensor)
+        val filter = device.filters.single()
+        assertEquals(1_500.0, filter.ratedCapacityL)
+        assertEquals(2.0, filter.baselineL)
+        assertEquals(LocalDate(2027, 4, 1), filter.effectiveCycleExpiryDate(device.installedOn))
+
+        // Today is not the last complete day, and the average leaves it out.
+        val chart = buildWaterReportChart(device)
+        assertEquals(listOf(2.0, 3.0, 0.5), chart.dailyUsageL)
+        assertEquals(0.5, chart.todayL)
+        assertEquals(2.5, chart.averageL)
+        // Old filter IDs are gone, so the history carries its own filters.
+        val history = buildWaterReportHistory(device).single()
+        assertEquals("1•2단 묶음 교체", history.title)
+        assertEquals(FilterType.SEDIMENT, history.filterType)
+        assertEquals(ReplacementSource.SELF, device.replacementHistory.single().source)
+    }
+
+    @Test
+    fun sessionShowsServerPurifiersAndKeepsThemWhenARefreshFails() = runTest {
+        val server = FakeServer()
+        server.on("GET /v1/purifiers", Answer(200, "[$PURIFIER]"), Answer(500))
+        server.on("GET /v1/purifiers/p1/usage", Answer(200, USAGE))
+        server.on("GET /v1/purifiers/p1/replacements", Answer(200, "[]"))
+        server.on("DELETE /v1/purifiers/p1", Answer(500), Answer(204))
+        val session = ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api))
+        assertEquals(emptyList(), session.devices.value)
+        assertEquals(DeviceLoadState.Loading, session.loadState.value)
+
+        session.refresh()
+        assertEquals(DeviceLoadState.Ready, session.loadState.value)
+        assertEquals("p1", session.selectedDevice().id)
+
+        session.refresh()
+        assertIs<DeviceLoadState.Failed>(session.loadState.value)
+        assertEquals(1, session.devices.value.size)
+
+        // A purifier stays until the server deleted it.
+        assertNotNull(session.removeDevice("p1"))
+        assertEquals(1, session.devices.value.size)
+        assertNull(session.removeDevice("p1"))
+        assertEquals(emptyList(), session.devices.value)
+    }
+
+    @Test
+    fun setupRegistersOnceAndReplacesOnlyItsOwnPurifierForAnotherModel() = runTest {
+        val server = FakeServer()
+        server.on("POST /v1/purifiers", Answer(201, PURIFIER), Answer(201, PURIFIER.replace("\"p1\"", "\"p2\"")))
+        server.on("PATCH /v1/purifiers/p1", Answer(200, PURIFIER))
+        server.on("DELETE /v1/purifiers/p1", Answer(204))
+        val setup = PurifierSetup(server.api)
+
+        assertEquals("p1", setup.save(null, input))
+        assertEquals(
+            """{"management_type":"visit_2m","nickname":"주방","model_code":"A-IN900","prv_pressure_ckgf_cm2":200,""" +
+                """"filters":[{"stage":1,"name":"세디먼트","filter_type":"sediment","rated_capacity_ml":1500000},""" +
+                """{"stage":2,"name":"기타","filter_type":"unspecified"}]}""",
+            server.bodies["POST /v1/purifiers"],
+        )
+        // A retry registers nothing new.
+        assertEquals("p1", setup.save(null, input))
+        assertEquals(listOf("POST /v1/purifiers"), server.calls)
+        assertEquals("p1", setup.save(null, input.copy(pressureKgf = 3.0)))
+        assertEquals("""{"management_type":"visit_2m","prv_pressure_ckgf_cm2":300}""", server.bodies["PATCH /v1/purifiers/p1"])
+
+        assertEquals("p2", setup.save(null, input.copy(modelCode = "B-200")))
+        assertEquals(1, server.calls.count { it == "DELETE /v1/purifiers/p1" })
+
+        // An existing purifier is only updated.
+        assertEquals("p1", PurifierSetup(server.api).save("p1", input.copy(modelCode = "B-200")))
+        assertEquals("PATCH /v1/purifiers/p1", server.calls.last())
+    }
+
+    @Test
+    fun registrationWaitsForTheServerToSeeTheSensor() = runTest {
+        val server = FakeServer()
+        server.on("POST /v1/devices/claims", Answer(201, """{"claim_id":"c1","claim_token":"secret-token","expires_at":1}"""))
+        val pending = Answer(200, """{"claim_id":"c1","status":"pending","device_id":null,"mac":null,"expires_at":1}""")
+        val registered = Answer(200, """{"claim_id":"c1","status":"registered","device_id":"d1","mac":"A1","expires_at":1}""")
+        val expired = Answer(200, """{"claim_id":"c1","status":"expired","device_id":null,"mac":null,"expires_at":1}""")
+        val setup = PurifierSetup(server.api, registrationTimeout = 300.milliseconds, pollInterval = 1.milliseconds)
+
+        val claim = setup.createClaim("p1")
+        assertEquals("""{"purifier_id":"p1"}""", server.bodies["POST /v1/devices/claims"])
+        assertTrue("secret-token" !in claim.toString())
+
+        server.on("GET /v1/devices/claims/c1", pending, pending, registered)
+        setup.awaitRegistration(claim.claimId)
+        assertEquals(3, server.calls.count { it == "GET /v1/devices/claims/c1" })
+
+        server.on("GET /v1/devices/claims/c1", expired)
+        assertFailsWith<SensorRegistrationException> { setup.awaitRegistration(claim.claimId) }
+        server.on("GET /v1/devices/claims/c1", pending)
+        assertFailsWith<SensorRegistrationException> { setup.awaitRegistration(claim.claimId) }
+    }
+
+    @Test
+    fun deletedAccountSignsOutButAFailedDeletionDoesNot() = runTest {
+        val server = FakeServer()
+        server.on("DELETE /v1/auth/account", Answer(500), Answer(204))
+        assertFailsWith<ApiException> { server.api.deleteAccount() }
+        assertNotNull(server.sessions.session.value)
+        server.api.deleteAccount()
+        assertNull(server.sessions.session.value)
+    }
+
+    @Test
+    fun renamedProfileIsKeptAcrossRestarts() {
+        val settings = MapSettings()
+        FakeServer(settings).sessions.rename("새 이름")
+        val restored = SessionStore(settings) { NOW }.current()
+        assertEquals("새 이름", restored?.displayName)
+        assertEquals("session-1", restored?.token)
+    }
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The development server on the tailnet has no HTTPS; release builds keep the platform default (blocked). -->
+    <application android:usesCleartextTraffic="true" />
+
+</manifest>

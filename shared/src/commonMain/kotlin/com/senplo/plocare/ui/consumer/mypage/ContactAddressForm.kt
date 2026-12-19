@@ -1,5 +1,6 @@
 package com.senplo.plocare.ui.consumer.mypage
 
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
@@ -17,6 +18,16 @@ internal data class ContactAddressDraft(
     val note: String = "",
     val privacyConsent: Boolean = false,
     val partnerConsent: Boolean = false,
+)
+
+internal val ContactAddressDraftSaver = listSaver<ContactAddressDraft, Any>(
+    save = { listOf(it.name, it.phoneDigits, it.address, it.addressDetail, it.note, it.privacyConsent, it.partnerConsent) },
+    restore = {
+        ContactAddressDraft(
+            it[0] as String, it[1] as String, it[2] as String, it[3] as String, it[4] as String,
+            it[5] as Boolean, it[6] as Boolean,
+        )
+    },
 )
 
 internal enum class ContactConsent(val label: String) {

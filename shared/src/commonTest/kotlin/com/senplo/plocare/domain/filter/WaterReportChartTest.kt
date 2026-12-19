@@ -48,8 +48,8 @@ class WaterReportChartTest {
         val chart = buildWaterReportChart(device)
 
         assertEquals(emptyList(), chart.dailyUsageL)
-        assertEquals(FilterLifeCalculator.dailyAverage(emptyList()), chart.averageL)
-        assertEquals(FilterLifeCalculator.MIN_DAILY_AVG_L, chart.averageL)
+        // The forecast's 1 L/day floor is not a measured average.
+        assertEquals(0.0, chart.averageL)
         assertEquals(0.0, chart.todayL)
         assertEquals(0, chart.periodDays)
     }

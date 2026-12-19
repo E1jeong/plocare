@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.senplo.plocare.auth.AppSession
 import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.ui.components.PloCareToggle
 import com.senplo.plocare.ui.consumer.dashboard.AddPurifierSheet
@@ -56,10 +57,15 @@ import plocare.shared.generated.resources.ic_person_edit
 fun MyPageScreen(
     devices: List<PurifierDevice>,
     onOpenDeviceSettings: (deviceId: String) -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     onOpenContactAddress: () -> Unit = {},
     onBookVisit: () -> Unit = {},
     onOpenFaq: () -> Unit = {},
     onOpenInquiry: () -> Unit = {},
+    onAddPurifier: ((nickname: String) -> Unit)? = null,
+    /** The signed-in user; null shows the Figma sample profile. */
+    account: AppSession? = null,
+    contactRegistered: Boolean = false,
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
@@ -95,7 +101,12 @@ fun MyPageScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 SectionTitle("내 정보 • 구독 • 예약을 한곳에서")
-                ProfileCard(onOpenContactAddress = onOpenContactAddress)
+                ProfileCard(
+                    account = account,
+                    contactRegistered = contactRegistered,
+                    onOpenProfile = onOpenProfile,
+                    onOpenContactAddress = onOpenContactAddress,
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -147,7 +158,7 @@ fun MyPageScreen(
     }
 
     if (addSheetOpen) {
-        AddPurifierSheet(onDismiss = { addSheetOpen = false })
+        AddPurifierSheet(onDismiss = { addSheetOpen = false }, onAdd = onAddPurifier)
     }
 }
 
@@ -176,9 +187,14 @@ private fun WhiteCard(
     )
 }
 
-// Profile card (79:3408). Shows the Figma sample until account data is wired (2026-11-20 user decision).
+// Profile card (79:3408)
 @Composable
-private fun ProfileCard(onOpenContactAddress: () -> Unit) {
+private fun ProfileCard(
+    account: AppSession?,
+    contactRegistered: Boolean,
+    onOpenProfile: () -> Unit,
+    onOpenContactAddress: () -> Unit,
+) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     WhiteCard(modifier = Modifier.fillMaxWidth()) {
@@ -193,7 +209,7 @@ private fun ProfileCard(onOpenContactAddress: () -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "김",
+                    text = profileInitial(account),
                     style = typography.titleMid.copy(fontWeight = FontWeight.Bold),
                     color = colors.Primary,
                     textAlign = TextAlign.Center,
@@ -201,26 +217,26 @@ private fun ProfileCard(onOpenContactAddress: () -> Unit) {
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "김*정 님",
+                    text = profileName(account),
                     style = typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
                     color = colors.TextMain,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "Google 계정 kim****@gmail.com",
+                    text = profileAccountLine(account),
                     style = typography.labelMidMedium,
                     color = colors.Black50Muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            // person_edit (79:3568): account editing has no destination yet.
+            // person_edit (79:3568)
             Box(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = {}),
+                    .clickable(role = Role.Button, onClick = onOpenProfile),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -232,8 +248,8 @@ private fun ProfileCard(onOpenContactAddress: () -> Unit) {
         }
         // 79:3569
         ActionBar(
-            label = "연락처 • 주소 미등록",
-            action = "등록하기",
+            label = if (contactRegistered) "연락처 • 주소 등록됨" else "연락처 • 주소 미등록",
+            action = if (contactRegistered) "변경하기" else "등록하기",
             onClick = onOpenContactAddress,
             modifier = Modifier.fillMaxWidth(),
         )

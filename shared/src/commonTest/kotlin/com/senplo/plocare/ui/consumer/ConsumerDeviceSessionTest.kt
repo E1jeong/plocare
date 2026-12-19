@@ -6,6 +6,7 @@ import com.senplo.plocare.navigation.CONSUMER_DEVICE_ID_KEY
 import com.senplo.plocare.ui.consumer.filtercare.VisitPreference
 import com.senplo.plocare.ui.consumer.filtercare.VisitRequestDraft
 import com.senplo.plocare.ui.consumer.filtercare.VisitTimeWindow
+import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -18,7 +19,7 @@ class ConsumerDeviceSessionTest {
     private val now = Instant.parse("2026-09-10T03:00:00Z")
 
     @Test
-    fun selectedDeviceIdPersistsAndSwitchDoesNotMutateOtherDevice() {
+    fun selectedDeviceIdPersistsAndSwitchDoesNotMutateOtherDevice() = runTest {
         val handle = SavedStateHandle()
         val session = ConsumerDeviceSession(handle, timeZone, now)
         assertEquals(DashboardFixtures.KITCHEN_ID, session.selectedId.value)
@@ -81,7 +82,7 @@ class ConsumerDeviceSessionTest {
     }
 
     @Test
-    fun removingSelectedDeviceSelectsARemainingOne() {
+    fun removingSelectedDeviceSelectsARemainingOne() = runTest {
         val session = ConsumerDeviceSession(SavedStateHandle(), timeZone, now)
 
         session.removeDevice(DashboardFixtures.KITCHEN_ID)
@@ -91,7 +92,7 @@ class ConsumerDeviceSessionTest {
     }
 
     @Test
-    fun removingTheLastDeviceLeavesNoPurifier() {
+    fun removingTheLastDeviceLeavesNoPurifier() = runTest {
         val session = ConsumerDeviceSession(SavedStateHandle(), timeZone, now)
 
         session.removeDevice(DashboardFixtures.KITCHEN_ID)

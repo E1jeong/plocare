@@ -71,6 +71,7 @@ import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.delay
+import com.senplo.plocare.ui.consumer.DeviceLoadState
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
@@ -79,8 +80,6 @@ import plocare.shared.generated.resources.ic_format_color_reset
 import plocare.shared.generated.resources.ic_notifications_active
 import plocare.shared.generated.resources.ic_unfold_more
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -91,7 +90,10 @@ import com.senplo.plocare.ui.components.PloCareButtonVariant
 import com.senplo.plocare.ui.components.PloCareCheckMark
 import com.senplo.plocare.ui.components.PloCareCheckboxStyle
 import com.senplo.plocare.ui.components.PloCareChip
+import com.senplo.plocare.ui.components.PloCareConfirmDialog
 import com.senplo.plocare.ui.components.PloCareTextField
+import com.senplo.plocare.ui.components.PloCareToastHost
+import com.senplo.plocare.ui.components.rememberToastState
 import plocare.shared.generated.resources.ic_add
 import plocare.shared.generated.resources.ic_chevron_down
 import plocare.shared.generated.resources.ic_close
@@ -105,13 +107,22 @@ fun HomeDashboardScreen(
     snapshot: DashboardSnapshot?,
     now: Instant,
     onSelectDevice: (String) -> Unit,
-    onRefreshTelemetry: () -> Unit,
+    onRefreshTelemetry: suspend () -> Unit,
     onRequestReplacement: (filterIds: List<String>) -> Unit,
     onOpenDeviceSettings: () -> Unit,
-    onRemoveDevice: (String) -> Unit,
+    /** Removes the purifier and returns a message when that failed. */
+    onRemoveDevice: suspend (String) -> String?,
+    loadState: DeviceLoadState = DeviceLoadState.Ready,
+    onAddPurifier: ((nickname: String) -> Unit)? = null,
 ) {
     var addSheetOpen by rememberSaveable { mutableStateOf(false) }
-    var removedToastVisible by remember { mutableStateOf(false) }
+    val toast = rememberToastState()
+    val scope = rememberCoroutineScope()
+
+    // With purifiers on screen a failed refresh is a toast; without any, the caller shows the failure.
+    LaunchedEffect(loadState) {
+        if (loadState is DeviceLoadState.Failed) toast.show(loadState.message)
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (snapshot == null) {
@@ -126,44 +137,32 @@ fun HomeDashboardScreen(
                 onRequestReplacement = onRequestReplacement,
                 onOpenDeviceSettings = onOpenDeviceSettings,
                 onRemoveDevice = { id ->
-                    onRemoveDevice(id)
-                    removedToastVisible = true
+                    scope.launch { toast.show(onRemoveDevice(id) ?: "정수기를 제거했습니다") }
                 },
                 onOpenAddSheet = { addSheetOpen = true },
             )
         }
 
-        AnimatedVisibility(
-            visible = removedToastVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
+        PloCareToastHost(
+            state = toast,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 30.dp),
-        ) {
-            DashboardToast(text = "정수기를 제거했습니다")
-        }
-    }
-
-    LaunchedEffect(removedToastVisible) {
-        if (removedToastVisible) {
-            delay(TOAST_VISIBLE_MILLIS)
-            removedToastVisible = false
-        }
+        )
     }
 
     if (addSheetOpen) {
-        AddPurifierSheet(onDismiss = { addSheetOpen = false })
+        AddPurifierSheet(onDismiss = { addSheetOpen = false }, onAdd = onAddPurifier)
     }
 }
 
 /** The not-registered screen for Consumer tabs that need a purifier; Figma draws only the Dashboard one. */
 @Composable
-fun NoPurifierScreen() {
+fun NoPurifierScreen(onAddPurifier: ((nickname: String) -> Unit)? = null) {
     var addSheetOpen by rememberSaveable { mutableStateOf(false) }
     NoPurifierContent(onAdd = { addSheetOpen = true })
     if (addSheetOpen) {
-        AddPurifierSheet(onDismiss = { addSheetOpen = false })
+        AddPurifierSheet(onDismiss = { addSheetOpen = false }, onAdd = onAddPurifier)
     }
 }
 
@@ -232,7 +231,7 @@ private fun PurifierDashboard(
     snapshot: DashboardSnapshot,
     now: Instant,
     onSelectDevice: (String) -> Unit,
-    onRefreshTelemetry: () -> Unit,
+    onRefreshTelemetry: suspend () -> Unit,
     onRequestReplacement: (filterIds: List<String>) -> Unit,
     onOpenDeviceSettings: () -> Unit,
     onRemoveDevice: (String) -> Unit,
@@ -265,8 +264,11 @@ private fun PurifierDashboard(
                 scope.launch {
                     isRefreshing = true
                     delay(350)
-                    onRefreshTelemetry()
-                    isRefreshing = false
+                    try {
+                        onRefreshTelemetry()
+                    } finally {
+                        isRefreshing = false
+                    }
                 }
             },
             modifier = Modifier
@@ -358,7 +360,12 @@ private fun PurifierDashboard(
     }
 
     pendingRemoveId?.let { id ->
-        RemovePurifierDialog(
+        // Remove confirmation modal (360:3990)
+        PloCareConfirmDialog(
+            title = "정수기를 제거합니다",
+            message = "한 번 제거한 정수기 데이터는 되돌릴 수 없어요.\n그래도 삭제하시겠습니까?",
+            confirmText = "삭제",
+            confirmVariant = PloCareButtonVariant.Danger,
             onDismiss = { pendingRemoveId = null },
             onConfirm = {
                 pendingRemoveId = null
@@ -384,7 +391,8 @@ private fun PurifierDashboard(
     }
 }
 
-private const val TOAST_VISIBLE_MILLIS = 2_000L
+
+private const val PURIFIER_NAME_LIMIT = 30
 
 @Composable
 private fun ReplacementBanner(
@@ -831,61 +839,6 @@ private fun PurifierSwitchSheet(
     }
 }
 
-// Remove confirmation modal (360:3990)
-@Composable
-private fun RemovePurifierDialog(
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    val colors = PloCareColor
-    val typography = PloCareTheme.typography
-    val shape = RoundedCornerShape(16.dp)
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(320.dp)
-                .background(colors.White, shape)
-                .border(1.dp, colors.Black10, shape)
-                .padding(start = 20.dp, top = 24.dp, end = 24.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = "정수기를 제거합니다",
-                    style = typography.titleLarge,
-                    color = colors.TextMain,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Text(
-                    text = "한 번 제거한 정수기 데이터는 되돌릴 수 없어요.\n그래도 삭제하시겠습니까?",
-                    style = typography.labelMidMedium,
-                    color = colors.GrayChateau,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PloCareButton(
-                    text = "취소",
-                    onClick = onDismiss,
-                    variant = PloCareButtonVariant.Secondary,
-                    modifier = Modifier.weight(1f),
-                )
-                PloCareButton(
-                    text = "삭제",
-                    onClick = onConfirm,
-                    variant = PloCareButtonVariant.Danger,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
 /** Replacement-forecast modal (74:298), opened by Back on the Dashboard; `앱 나가기` leaves the app. */
 @Composable
 internal fun ReplacementForecastDialog(
@@ -1010,24 +963,11 @@ internal fun ReplacementForecastCard(
     }
 }
 
-// Toast (358:3673)
-@Composable
-private fun DashboardToast(text: String) {
-    Box(
-        modifier = Modifier
-            .background(PloCareColor.TextMain, RoundedCornerShape(8.dp))
-            .semantics { liveRegion = LiveRegionMode.Polite }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Text(text = text, style = PloCareTheme.typography.labelMidMedium, color = PloCareColor.White)
-    }
-}
-
-// Add purifier sheet (247:6104). Maker and model lists are not wired yet (no catalog), and
-// confirming only closes the sheet until the add flow is built.
+// Add purifier sheet (247:6104). Maker and model lists are not wired yet (no catalog). [onAdd] continues in the
+// settings wizard, which registers the purifier; on sample data it is null and confirming only closes the sheet.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AddPurifierSheet(onDismiss: () -> Unit) {
+internal fun AddPurifierSheet(onDismiss: () -> Unit, onAdd: ((nickname: String) -> Unit)? = null) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     var name by rememberSaveable { mutableStateOf("") }
@@ -1051,7 +991,7 @@ internal fun AddPurifierSheet(onDismiss: () -> Unit) {
             }
             Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 SheetField(label = "정수기 이름") {
-                    PloCareTextField(value = name, onValueChange = { name = it }, placeholder = "")
+                    PloCareTextField(value = name, onValueChange = { name = it.take(PURIFIER_NAME_LIMIT) }, placeholder = "")
                 }
                 SheetField(label = "제조사 구분") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1085,7 +1025,10 @@ internal fun AddPurifierSheet(onDismiss: () -> Unit) {
                 )
                 PloCareButton(
                     text = "정수기 추가",
-                    onClick = onDismiss,
+                    onClick = {
+                        onDismiss()
+                        onAdd?.invoke(name.trim())
+                    },
                     modifier = Modifier.weight(1f),
                 )
             }

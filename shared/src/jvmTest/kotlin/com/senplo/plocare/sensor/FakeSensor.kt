@@ -41,7 +41,7 @@ internal fun sessionResp1(token: ByteArray) = ProtoWriter()
     .toByteArray()
 
 /**
- * Device side of firmware `0.2.0` for tests: Security 1, `senplo-model`, `senplo-cmd` (`REQ_DIAG` only),
+ * Device side of firmware `0.2.0` for tests: Security 1, `senplo-model`, `senplo-cmd` (`REQ_DIAG` and `SET_CLAIM`),
  * `prov-config`, and `prov-ctrl`. [wifiStates] are the `wifi_sta_state` values reported after apply, in
  * order; the last one repeats. [failReason] goes with state 3 (ConnectionFailed).
  */
@@ -50,12 +50,14 @@ internal class FakeSensor(
     private val protoVer: String = PROTO_VER_0_2_0,
     private val wifiStates: List<Int> = listOf(1, 0),
     private val failReason: Int? = null,
+    private val supportsClaim: Boolean = true,
 ) : SensorLink {
     var closed = false
     val commandSeqs = mutableListOf<Int>()
     var model: String? = null
     var wifiConfig: Pair<String, String>? = null
     var wifiResets = 0
+    var claimToken: String? = null
     private val provider = CryptographyProvider.Default
     private var stream: CtrStream? = null
     private var clientPublic = ByteArray(0)
@@ -110,6 +112,13 @@ internal class FakeSensor(
         SensorProtocol.EP_CMD -> {
             val seq = (plain[2].toInt() and 0xFF) or ((plain[3].toInt() and 0xFF) shl 8)
             commandSeqs += seq
+            if (plain[4].toInt() == SensorProtocol.OP_SET_CLAIM) {
+                val token = plain.copyOfRange(SensorProtocol.HEADER_SIZE, plain.size).decodeToString()
+                // Older firmware answers "rejected, unsupported opcode".
+                if (!supportsClaim) return byteArrayOf(plain[2], plain[3], 1, 3, 0, 0, 0, 0)
+                claimToken = token
+                return byteArrayOf(plain[2], plain[3], 0, 0, 0, 0, 0, 0)
+            }
             byteArrayOf(plain[2], plain[3], 0, 0, 0, 0, 0, 0) + ByteArray(18).also { it[0] = 1 }
         }
         SensorProtocol.EP_PROV_CONFIG -> provConfig(ProtoMessage(plain))
