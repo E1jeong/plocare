@@ -55,6 +55,8 @@ internal class FakeSensor(
     /** `REQ_USAGE` answers in order; the last one repeats. Null for firmware without the usage commands. */
     private val usages: List<SensorUsage>? = null,
     private val measured: SensorCalibration? = null,
+    /** Applies refused first, as while the sensor reconnects to its stored network. */
+    private val refusedApplies: Int = 0,
 ) : SensorLink {
     private var usageReads = 0
     private var calibrating = false
@@ -64,6 +66,8 @@ internal class FakeSensor(
     var model: String? = null
     var wifiConfig: Pair<String, String>? = null
     var wifiResets = 0
+    var configWrites = 0
+    var applies = 0
     var claimToken: String? = null
     private val provider = CryptographyProvider.Default
     private var stream: CtrStream? = null
@@ -156,10 +160,14 @@ internal class FakeSensor(
 
     private fun provConfig(msg: ProtoMessage): ByteArray {
         msg.message(12)?.let { set ->
+            configWrites++
             wifiConfig = set.string(1)!! to (set.string(2) ?: "")
             return ProtoWriter().varint(1, 3).message(13) { varint(1, 0) }.toByteArray()
         }
-        if (msg.has(14)) return ProtoWriter().varint(1, 5).message(15) { varint(1, 0) }.toByteArray()
+        if (msg.has(14)) {
+            val status = if (applies++ < refusedApplies) STATUS_INTERNAL_ERROR else 0L
+            return ProtoWriter().varint(1, 5).message(15) { varint(1, status) }.toByteArray()
+        }
         check(msg.has(10)) { "unexpected prov-config message" }
         val state = wifiStates[minOf(statusPolls++, wifiStates.lastIndex)]
         return ProtoWriter().varint(1, 1).message(11) {
@@ -169,6 +177,8 @@ internal class FakeSensor(
         }.toByteArray()
     }
 }
+
+private const val STATUS_INTERNAL_ERROR = 5L
 
 private fun le(value: Long, size: Int) = ByteArray(size) { (value ushr (8 * it)).toByte() }
 

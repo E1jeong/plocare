@@ -73,6 +73,25 @@ class SensorSetupSessionTest {
     }
 
     @Test
+    fun refusedCredentialsAreSentAgainUntilTheSensorTakesThem(): Unit = runBlocking {
+        val reconnecting = FakeSensor("abcd1234", refusedApplies = 5)
+        SensorClient(reconnecting).apply { startSession("abcd1234") }
+            .provisionWifi("Home", "pw", pollInterval = POLL, applyRetryInterval = POLL)
+        // The sensor drops refused credentials, so each apply follows a new write.
+        assertEquals(6 to 6, reconnecting.configWrites to reconnecting.applies)
+        assertEquals("Home" to "pw", reconnecting.wifiConfig)
+
+        val refusing = FakeSensor("abcd1234", refusedApplies = Int.MAX_VALUE)
+        val client = SensorClient(refusing).apply { startSession("abcd1234") }
+        assertFailsWith<SensorException> {
+            client.provisionWifi("Home", "pw", pollInterval = POLL, applyRetryInterval = POLL)
+        }
+        assertEquals(6, refusing.applies)
+        // The session stays usable for another attempt.
+        assertTrue(client.writeModel("A-IN900"))
+    }
+
+    @Test
     fun wrongPopAndOldFirmwareCloseTheLink(): Unit = runBlocking {
         val wrongPop = Links { FakeSensor("99999999") }
         assertFailsWith<SensorSessionException> { SensorSetupSession(wrongPop::connect).connect(label) }

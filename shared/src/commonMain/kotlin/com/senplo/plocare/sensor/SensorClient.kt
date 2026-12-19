@@ -125,15 +125,25 @@ class SensorClient(
      * Sends the Wi-Fi credentials, applies them, and polls `prov-config` until the sensor joins the network.
      * On failure it sends the `prov-ctrl` reset (the sensor does not reset itself), so the same session can
      * try other credentials, and throws [WifiSetupException].
+     *
+     * A sensor that is reconnecting to its stored network refuses the new credentials, again every 15 s when that
+     * network is gone. They are therefore sent up to [APPLY_RETRIES] more times, [applyRetryInterval] apart.
      */
     suspend fun provisionWifi(
         ssid: String,
         password: String,
         timeout: Duration = 40.seconds,
         pollInterval: Duration = 1.seconds,
+        applyRetryInterval: Duration = 2.seconds,
     ) {
-        checkConfigStatus(call(SensorProtocol.EP_PROV_CONFIG, WifiMessages.setConfig(ssid, password)), 13)
-        checkConfigStatus(call(SensorProtocol.EP_PROV_CONFIG, WifiMessages.applyConfig()), 15)
+        var retries = 0
+        while (true) {
+            checkConfigStatus(call(SensorProtocol.EP_PROV_CONFIG, WifiMessages.setConfig(ssid, password)), 13)
+            val status = WifiMessages.responseStatus(call(SensorProtocol.EP_PROV_CONFIG, WifiMessages.applyConfig()), 15)
+            if (status == 0) break
+            if (retries++ == APPLY_RETRIES) throw SensorException("prov-config apply status $status")
+            delay(applyRetryInterval)
+        }
         val started = TimeSource.Monotonic.markNow()
         var failure = WifiFailure.TIMEOUT
         while (started.elapsedNow() < timeout) {
@@ -183,5 +193,6 @@ class SensorClient(
 
     private companion object {
         val PROTO_VER_REQUEST = "---".encodeToByteArray()
+        const val APPLY_RETRIES = 5
     }
 }
