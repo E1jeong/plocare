@@ -148,7 +148,8 @@ internal fun FilterReplacementSheet(
                 }
             },
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // A filter installed today can only have been replaced today.
+            if (range.start < range.endInclusive) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ProfileValueRow(
                     value = replacementDayLabel(replacedOn, range.endInclusive),
                     valueColor = colors.TextMain,

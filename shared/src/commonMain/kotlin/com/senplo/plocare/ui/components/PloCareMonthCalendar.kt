@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
@@ -61,6 +62,17 @@ internal fun PloCareMonthCalendar(selected: LocalDate, range: ClosedRange<LocalD
                 )
             }
             MonthArrow(Res.drawable.ic_page_next, "다음 달", enabled = next <= range.endInclusive) { month = next }
+        }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            listOf("월", "화", "수", "목", "금", "토", "일").forEach { day ->
+                Text(
+                    text = day,
+                    style = PloCareTheme.typography.labelMidMedium,
+                    color = PloCareColor.Black50Muted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
         monthWeeks(month).forEach { week ->
             Row(modifier = Modifier.fillMaxWidth()) {
