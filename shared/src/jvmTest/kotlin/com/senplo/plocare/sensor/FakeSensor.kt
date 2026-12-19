@@ -41,7 +41,8 @@ internal fun sessionResp1(token: ByteArray) = ProtoWriter()
     .toByteArray()
 
 /**
- * Device side of firmware `0.2.0` for tests: Security 1, `senplo-model`, `senplo-cmd` (`REQ_DIAG` and `SET_CLAIM`),
+ * Device side of firmware `0.2.0` for tests: Security 1, `senplo-model`, `senplo-cmd` (`REQ_DIAG`, `SET_CLAIM`,
+ * `REQ_USAGE`, `CAL_BEGIN`, and `CAL_END`),
  * `prov-config`, and `prov-ctrl`. [wifiStates] are the `wifi_sta_state` values reported after apply, in
  * order; the last one repeats. [failReason] goes with state 3 (ConnectionFailed).
  */
@@ -51,7 +52,13 @@ internal class FakeSensor(
     private val wifiStates: List<Int> = listOf(1, 0),
     private val failReason: Int? = null,
     private val supportsClaim: Boolean = true,
+    /** `REQ_USAGE` answers in order; the last one repeats. Null for firmware without the usage commands. */
+    private val usages: List<SensorUsage>? = null,
+    private val measured: SensorCalibration? = null,
 ) : SensorLink {
+    private var usageReads = 0
+    private var calibrating = false
+
     var closed = false
     val commandSeqs = mutableListOf<Int>()
     var model: String? = null
@@ -119,7 +126,24 @@ internal class FakeSensor(
                 claimToken = token
                 return byteArrayOf(plain[2], plain[3], 0, 0, 0, 0, 0, 0)
             }
-            byteArrayOf(plain[2], plain[3], 0, 0, 0, 0, 0, 0) + ByteArray(18).also { it[0] = 1 }
+            fun ack(result: Int, detail: Int = 0) =
+                byteArrayOf(plain[2], plain[3], result.toByte(), detail.toByte(), 0, 0, 0, 0)
+            when (plain[4].toInt()) {
+                SensorProtocol.OP_REQ_USAGE -> if (usages == null) ack(1, 3) else {
+                    ack(0) + usageBytes(usages[minOf(usageReads++, usages.lastIndex)])
+                }
+                SensorProtocol.OP_CAL_BEGIN -> when {
+                    usages == null -> ack(1, 3)
+                    measured == null -> ack(1, 5)
+                    else -> ack(3).also { calibrating = true }
+                }
+                SensorProtocol.OP_CAL_END -> if (!calibrating || measured == null) ack(1) else {
+                    calibrating = false
+                    ack(0) + byteArrayOf(1, measured.events.toByte(), 0, 0) + le(measured.onMillis, 4) +
+                        plain.copyOfRange(SensorProtocol.HEADER_SIZE, SensorProtocol.HEADER_SIZE + 4)
+                }
+                else -> ack(0) + ByteArray(18).also { it[0] = 1 }
+            }
         }
         SensorProtocol.EP_PROV_CONFIG -> provConfig(ProtoMessage(plain))
         SensorProtocol.EP_PROV_CTRL -> {
@@ -145,3 +169,8 @@ internal class FakeSensor(
         }.toByteArray()
     }
 }
+
+private fun le(value: Long, size: Int) = ByteArray(size) { (value ushr (8 * it)).toByte() }
+
+private fun usageBytes(usage: SensorUsage): ByteArray = byteArrayOf(1, usage.flags.toByte()) + le(usage.unsentRecords.toLong(), 2) +
+    le(usage.onMillisTotal, 8) + le(usage.volumeMlTotal, 8) + le(usage.lastEventAt, 4) + le(usage.flowMlPerMinute.toLong(), 4)

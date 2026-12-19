@@ -82,6 +82,33 @@ class SensorClient(
         return parseDiag(ack.extra)
     }
 
+    /** Totals since the sensor started counting; the sensor sends nothing to the server for it. */
+    suspend fun usage(): SensorUsage = parseUsage(accepted(SensorProtocol.OP_REQ_USAGE).extra)
+
+    /** Starts measuring for a calibration; the sensor drops it when [endCalibration] does not follow within 5 minutes. */
+    suspend fun beginCalibration() {
+        accepted(SensorProtocol.OP_CAL_BEGIN)
+    }
+
+    /** Ends the measurement after [volumeMl] of water was drawn. */
+    suspend fun endCalibration(volumeMl: Int): SensorCalibration {
+        require(volumeMl in SensorProtocol.CALIBRATION_VOLUME_ML) { "Volume must be 100-5000 mL" }
+        return parseCalibration(accepted(SensorProtocol.OP_CAL_END, calibrationEndPayload(volumeMl)).extra)
+    }
+
+    /** Sends a command that changes no stored state and returns its ACK, or throws the reason of the refusal. */
+    private suspend fun accepted(opcode: Int, payload: ByteArray = ByteArray(0)): SensorAck {
+        val ack = command(opcode, payload)
+        if (ack.result == SensorProtocol.RESULT_OK || ack.result == SensorProtocol.RESULT_PENDING) return ack
+        throw when {
+            ack.detail == SensorProtocol.DETAIL_UNSUPPORTED -> UnsupportedCommandException()
+            ack.detail == SensorProtocol.DETAIL_BUSY -> SensorBusyException()
+            // The range was checked before sending, so nothing else is wrong with it than the missing calibration.
+            opcode == SensorProtocol.OP_CAL_END -> CalibrationLostException()
+            else -> SensorCommandException("Command $opcode failed: result ${ack.result}, detail ${ack.detail}")
+        }
+    }
+
     /**
      * Stores the server's claim token on the sensor (firmware `0.6.0`), which registers as soon as it is online.
      * The ACK confirms only the storage; the server knows whether the registration worked.

@@ -10,6 +10,7 @@ import com.senplo.plocare.domain.filter.ReplacementSource
 import com.senplo.plocare.domain.filter.buildWaterReportChart
 import com.senplo.plocare.domain.filter.buildWaterReportHistory
 import com.senplo.plocare.domain.filter.replacementDateRange
+import com.senplo.plocare.sensor.SensorCalibration
 import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
 import com.senplo.plocare.ui.consumer.DeviceLoadState
 import com.senplo.plocare.ui.consumer.FILTERS_CHANGED_MESSAGE
@@ -176,6 +177,15 @@ class PloCareApiTest {
         assertEquals(FILTERS_CHANGED_MESSAGE, session.replaceFilters(listOf("f1")))
         assertEquals(3, server.calls.count { it == "GET /v1/purifiers" })
         assertEquals(1, session.selectedDevice().replacementHistory.size)
+    }
+
+    @Test
+    fun calibrationSendsTheSensorMeasurement() = runTest {
+        val server = FakeServer()
+        server.on("POST /v1/devices/d1/calibrations", Answer(201, """{"calibration_id":"c1","kv_ml_min":1500,"config_rev":2}"""))
+        val response = server.api.calibrate("d1", SensorCalibration(events = 1, onMillis = 40_000, volumeMl = 1_000).toRequest())
+        assertEquals(1_500, response.kvMlMin)
+        assertEquals("""{"ref_ml":1000,"on_ms":40000,"events":1}""", server.bodies["POST /v1/devices/d1/calibrations"])
     }
 
     @Test

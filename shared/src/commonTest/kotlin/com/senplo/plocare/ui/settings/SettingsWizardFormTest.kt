@@ -2,6 +2,7 @@ package com.senplo.plocare.ui.settings
 
 import com.senplo.plocare.domain.filter.DashboardFixtures
 import com.senplo.plocare.domain.filter.ManagementType
+import com.senplo.plocare.domain.filter.PurifierSensor
 import com.senplo.plocare.navigation.Route
 import com.senplo.plocare.sensor.SensorLabel
 import com.senplo.plocare.sensor.SensorNotFoundException
@@ -265,7 +266,7 @@ class SettingsWizardFormTest {
     @Test
     fun registeredPurifierPrefillsTheWizardAndKeepsItsModel() {
         val device = DashboardFixtures.kitchenPurifier(LocalDate(2026, 12, 19), Instant.parse("2026-12-19T03:00:00Z"))
-            .copy(managementType = ManagementType.SELF, prvPressureKgf = 2.5, hasRegisteredSensor = true)
+            .copy(managementType = ManagementType.SELF, prvPressureKgf = 2.5, sensors = listOf(PurifierSensor("s1", "84C7BBE0EFF4")))
         val draft = serverSettingsDraft(device)
         assertEquals(PressureOption.KGF_2_5, draft.pressure)
         assertEquals(ManagementType.SELF, draft.management)

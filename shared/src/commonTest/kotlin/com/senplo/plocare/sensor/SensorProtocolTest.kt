@@ -53,6 +53,35 @@ class SensorProtocolTest {
     }
 
     @Test
+    fun usageParsesEveryField() {
+        // ver 1, flags 0x07, unsent 2, on 90 061 ms, 5 000 000 123 mL, last event, Kv 1 500
+        val bytes = hex("01070200" + "cd5f010000000000" + "7bf2052a01000000" + "78563412" + "dc050000")
+        val usage = parseUsage(bytes)
+        assertTrue(usage.detectionRunning && usage.hasFlowRate && usage.waterFlowing)
+        assertFalse(usage.leakSuspected)
+        assertEquals(2, usage.unsentRecords)
+        assertEquals(90_061L, usage.onMillisTotal)
+        assertEquals(5_000_000_123L, usage.volumeMlTotal)
+        assertEquals(0x12345678L, usage.lastEventAt)
+        assertEquals(1_500, usage.flowMlPerMinute)
+        assertFailsWith<SensorProtocolException> { parseUsage(bytes.copyOf(27)) }
+        assertFailsWith<SensorProtocolException> { parseUsage(bytes.copyOf().also { it[0] = 2 }) }
+    }
+
+    @Test
+    fun calibrationFramesMatchTheContract() {
+        assertContentEquals(hex("e8030000"), calibrationEndPayload(1_000))
+        val end = commandFrame(seq = 7, opcode = SensorProtocol.OP_CAL_END, issuedAt = 0, payload = calibrationEndPayload(1_000))
+        assertContentEquals(hex("5a010700060004000000000000"), end.copyOfRange(0, 12) + end.copyOfRange(5, 6))
+        val measured = parseCalibration(hex("01020000" + "409c0000" + "e8030000"))
+        assertEquals(SensorCalibration(events = 2, onMillis = 40_000, volumeMl = 1_000), measured)
+        assertTrue(measured.hasWater)
+        assertFalse(measured.copy(events = 0).hasWater)
+        assertFalse(measured.copy(onMillis = 0).hasWater)
+        assertFailsWith<SensorProtocolException> { parseCalibration(ByteArray(11)) }
+    }
+
+    @Test
     fun protobufRoundTrip() {
         val bytes = ProtoWriter()
             .varint(2, 1)

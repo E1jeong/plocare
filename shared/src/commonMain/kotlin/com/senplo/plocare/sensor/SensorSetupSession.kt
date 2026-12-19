@@ -59,6 +59,13 @@ class SensorSetupSession(
         close()
     }
 
+    suspend fun usage(label: SensorLabel): SensorUsage = withClient(label) { it.usage() }
+
+    suspend fun beginCalibration(label: SensorLabel) = withClient(label) { it.beginCalibration() }
+
+    suspend fun endCalibration(label: SensorLabel, volumeMl: Int): SensorCalibration =
+        withClient(label) { it.endCalibration(volumeMl) }
+
     suspend fun close(): Unit = mutex.withLock { closeClient() }
 
     /** Closes the link without waiting, for callers leaving the screen; the fresh scope outlives the caller. */
@@ -74,6 +81,8 @@ class SensorSetupSession(
         try {
             block(current)
         } catch (e: WifiSetupException) {
+            throw e
+        } catch (e: SensorCommandException) {
             throw e
         } catch (e: Throwable) {
             // SensorClient closed the link after the failed call; reconnect on the next request.

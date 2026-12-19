@@ -10,8 +10,10 @@ import com.senplo.plocare.domain.filter.ManagementType
 import com.senplo.plocare.domain.filter.ModelPreset
 import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.domain.filter.PurifierModelCatalogEntry
+import com.senplo.plocare.domain.filter.PurifierSensor
 import com.senplo.plocare.domain.filter.ReplacedFilter
 import com.senplo.plocare.domain.filter.ReplacementSource
+import com.senplo.plocare.sensor.SensorCalibration
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.UtcOffset
@@ -50,7 +52,7 @@ fun PurifierResponse.toDevice(usage: PurifierUsageResponse, replacements: List<R
         filtrationType = if (filtrationType == ApiFiltrationType.TANK) FiltrationType.TANK else FiltrationType.DIRECT,
         managementType = managementType.toDomain(),
         prvPressureKgf = prvPressureCkgfCm2?.let { it / 100.0 },
-        hasRegisteredSensor = devices.isNotEmpty(),
+        sensors = devices.map { PurifierSensor(it.id, it.mac) },
     )
 
 private fun FilterResponse.toCartridge() = FilterCartridge(
@@ -110,3 +112,5 @@ fun FilterType.toApi(): ApiFilterType = ApiFilterType.valueOf(name)
 
 /** 2.0 kgf/cm² is 200. */
 fun prvPressureCkgf(kgf: Double): Int = (kgf * 100).roundToInt()
+
+internal fun SensorCalibration.toRequest() = CalibrationRequest(refMl = volumeMl, onMs = onMillis, events = events)

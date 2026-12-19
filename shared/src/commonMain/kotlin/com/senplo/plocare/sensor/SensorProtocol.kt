@@ -22,13 +22,21 @@ object SensorProtocol {
     const val EP_PROV_CTRL = "prov-ctrl"
 
     const val OP_RECALIB = 0x04
+    const val OP_CAL_BEGIN = 0x05
+    const val OP_CAL_END = 0x06
     const val OP_SET_CLAIM = 0x07
     const val OP_REQ_DIAG = 0x21
+    const val OP_REQ_USAGE = 0x22
     const val OP_REBOOT = 0x30
     const val OP_FACTORY_RESET = 0x31
 
+    /** The amounts of water that `CAL_END` accepts. */
+    val CALIBRATION_VOLUME_ML = 100..5_000
+
     internal const val RESULT_OK = 0
+    internal const val RESULT_PENDING = 3
     internal const val DETAIL_UNSUPPORTED = 3
+    internal const val DETAIL_BUSY = 5
 
     internal const val FRAME_MAGIC = 0x5A
     internal const val FRAME_VERSION = 1
@@ -41,6 +49,18 @@ class SensorProtocolException(message: String) : SensorException(message)
 
 /** The sensor did not advertise within the scan timeout. */
 class SensorNotFoundException(name: String) : SensorException("$name is not advertising")
+
+/** The sensor answered a command with a refusal; the session stays usable. */
+open class SensorCommandException(message: String) : SensorException(message)
+
+/** The sensor firmware does not know the command yet. */
+class UnsupportedCommandException : SensorCommandException("Sensor firmware does not support the command")
+
+/** The sensor is finding its empty-pipe baseline. */
+class SensorBusyException : SensorCommandException("Sensor is busy")
+
+/** `CAL_END` without a running calibration, e.g. more than 5 minutes after `CAL_BEGIN`. */
+class CalibrationLostException : SensorCommandException("No calibration is running")
 
 /** Bluetooth is off or unavailable on the phone. */
 class BluetoothUnavailableException(cause: Throwable? = null) : SensorException("Bluetooth is unavailable", cause)
@@ -113,6 +133,29 @@ data class SensorDiag(
     }
 }
 
+/**
+ * `REQ_USAGE` snapshot. The totals include a draw that is still running, so the difference of two snapshots is
+ * what flowed between them. Without a flow rate (Kv) the sensor counts only the time.
+ */
+data class SensorUsage(
+    val flags: Int,
+    val unsentRecords: Int,
+    val onMillisTotal: Long,
+    val volumeMlTotal: Long,
+    val lastEventAt: Long,
+    val flowMlPerMinute: Int,
+) {
+    val detectionRunning: Boolean get() = flags and (1 shl 0) != 0
+    val hasFlowRate: Boolean get() = flags and (1 shl 1) != 0
+    val waterFlowing: Boolean get() = flags and (1 shl 2) != 0
+    val leakSuspected: Boolean get() = flags and (1 shl 3) != 0
+}
+
+/** `CAL_END` measurement: how long water flowed while [volumeMl] was drawn. */
+data class SensorCalibration(val events: Int, val onMillis: Long, val volumeMl: Int) {
+    val hasWater: Boolean get() = events >= 1 && onMillis > 0
+}
+
 /** Builds a `senplo_cmd_t` frame: 16-byte little-endian header, CRC-32 over the header (CRC zeroed) and payload. */
 internal fun commandFrame(seq: Int, opcode: Int, issuedAt: Long, payload: ByteArray = ByteArray(0)): ByteArray {
     val frame = ByteArray(SensorProtocol.HEADER_SIZE + payload.size)
@@ -152,6 +195,29 @@ internal fun parseDiag(bytes: ByteArray): SensorDiag {
         capSigmaFf = bytes.getLe(14, 4).toInt(),
     )
 }
+
+internal fun parseUsage(bytes: ByteArray): SensorUsage {
+    if (bytes.size != 28 || bytes[0].toInt() != 1) throw SensorProtocolException("Usage must be 28 bytes of version 1 (${bytes.size})")
+    return SensorUsage(
+        flags = bytes[1].toInt() and 0xFF,
+        unsentRecords = bytes.getLe(2, 2).toInt(),
+        onMillisTotal = bytes.getLe(4, 8),
+        volumeMlTotal = bytes.getLe(12, 8),
+        lastEventAt = bytes.getLe(20, 4),
+        flowMlPerMinute = bytes.getLe(24, 4).toInt(),
+    )
+}
+
+internal fun parseCalibration(bytes: ByteArray): SensorCalibration {
+    if (bytes.size != 12 || bytes[0].toInt() != 1) throw SensorProtocolException("Calibration must be 12 bytes of version 1 (${bytes.size})")
+    return SensorCalibration(
+        events = bytes[1].toInt() and 0xFF,
+        onMillis = bytes.getLe(4, 4),
+        volumeMl = bytes.getLe(8, 4).toInt(),
+    )
+}
+
+internal fun calibrationEndPayload(volumeMl: Int): ByteArray = ByteArray(4).also { it.putLe(0, volumeMl.toLong(), 4) }
 
 /** zlib CRC-32 (reflected, polynomial 0xEDB88320). */
 internal fun crc32(data: ByteArray): Long {

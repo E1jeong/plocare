@@ -155,8 +155,6 @@ internal fun SettingsWizard(
     var purifierId by remember { mutableStateOf(context.deviceId.takeIf { it != NEW_PURIFIER_ID }) }
     var nearbySheetOpen by rememberSaveable { mutableStateOf(false) }
     var wifiSheetOpen by rememberSaveable { mutableStateOf(false) }
-    var nearbyScan by remember { mutableStateOf<NearbyScan>(NearbyScan.Scanning) }
-    var nearbyJob by remember { mutableStateOf<Job?>(null) }
     val setup = remember { SensorSetupSession() }
     DisposableEffect(setup) { onDispose { setup.release() } }
     val bluetooth = rememberBluetoothPermission()
@@ -292,36 +290,6 @@ internal fun SettingsWizard(
         submit(request)
     }
 
-    fun scanNearby() {
-        nearbyJob?.cancel()
-        if (!sensorBleSupported) {
-            nearbyScan = NearbyScan.Failed(BLE_UNSUPPORTED_MESSAGE)
-            return
-        }
-        nearbyScan = NearbyScan.Scanning
-        bluetooth.request { granted ->
-            if (!granted) {
-                nearbyScan = NearbyScan.Failed(BLE_PERMISSION_MESSAGE)
-                return@request
-            }
-            nearbyJob = scope.launch {
-                nearbyScan = try {
-                    NearbyScan.Found(scanSensors())
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    NearbyScan.Failed(e.sensorFailureMessage())
-                }
-            }
-        }
-    }
-
-    fun closeNearby() {
-        nearbyJob?.cancel()
-        nearbyJob = null
-        nearbySheetOpen = false
-    }
-
     fun retry(failed: SensorTask.Failed) {
         task = null
         send(failed.request)
@@ -434,10 +402,7 @@ internal fun SettingsWizard(
                             stepTask is SensorTask.Failed -> SensorFailedBox(stepTask.message) { retry(stepTask) }
                             else -> draft.sensorCode?.let { SensorFoundBox(it, badge = "연결됨") }
                         }
-                        FallbackRow(title = "코드가 안보이나요?", action = "주변 센서 목록에서 고르기", onClick = {
-                            nearbySheetOpen = true
-                            scanNearby()
-                        })
+                        FallbackRow(title = "코드가 안보이나요?", action = "주변 센서 목록에서 고르기", onClick = { nearbySheetOpen = true })
                     }
                     draft.step == SettingsStep.MODEL -> ScanStepContent(
                         title = "정수기 연결",
@@ -551,14 +516,12 @@ internal fun SettingsWizard(
     }
 
     if (nearbySheetOpen) {
-        NearbySensorSheet(
-            scan = nearbyScan,
+        NearbySensorPicker(
             // A running search may be replaced by another sensor; nothing else runs on step 2.
             connectEnabled = (task as? SensorTask.Working)?.request.let { it == null || it is SensorRequest.Connect },
-            onRescan = { scanNearby() },
-            onDismiss = { closeNearby() },
+            onDismiss = { nearbySheetOpen = false },
             onConnect = { request ->
-                closeNearby()
+                nearbySheetOpen = false
                 if (task !is SensorTask.Working) task = null
                 submit(request)
             },
@@ -576,6 +539,50 @@ internal fun SettingsWizard(
             },
         )
     }
+}
+
+/** The nearby sensor sheet with its own BLE scan, which starts when the sheet opens. */
+@Composable
+internal fun NearbySensorPicker(
+    connectEnabled: Boolean = true,
+    onDismiss: () -> Unit,
+    onConnect: (SensorRequest.Connect) -> Unit,
+) {
+    val bluetooth = rememberBluetoothPermission()
+    val scope = rememberCoroutineScope()
+    var scan by remember { mutableStateOf<NearbyScan>(NearbyScan.Scanning) }
+
+    fun rescan() {
+        if (!sensorBleSupported) {
+            scan = NearbyScan.Failed(BLE_UNSUPPORTED_MESSAGE)
+            return
+        }
+        scan = NearbyScan.Scanning
+        bluetooth.request { granted ->
+            if (!granted) {
+                scan = NearbyScan.Failed(BLE_PERMISSION_MESSAGE)
+                return@request
+            }
+            scope.launch {
+                scan = try {
+                    NearbyScan.Found(scanSensors())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    NearbyScan.Failed(e.sensorFailureMessage())
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { rescan() }
+    NearbySensorSheet(
+        scan = scan,
+        connectEnabled = connectEnabled,
+        onRescan = ::rescan,
+        onDismiss = onDismiss,
+        onConnect = onConnect,
+    )
 }
 
 /** State of the nearby sensor sheet's BLE scan. */
@@ -702,7 +709,7 @@ private fun ColumnScope.ScanStepContent(
 }
 
 @Composable
-private fun ScannerFrame(target: ScanTarget, showToast: Boolean, onCodes: (List<String>) -> Unit) {
+internal fun ScannerFrame(target: ScanTarget, showToast: Boolean, onCodes: (List<String>) -> Unit) {
     val colors = PloCareColor
     Box(
         modifier = Modifier
@@ -830,7 +837,7 @@ private fun SensorFoundBox(sensorCode: String, badge: String) {
 
 // BLE progress and result boxes have no Figma frame; they reuse the StatusBox style.
 @Composable
-private fun SensorWorkingBox(message: String) {
+internal fun SensorWorkingBox(message: String) {
     StatusBox {
         CircularProgressIndicator(
             modifier = Modifier.size(18.dp),
@@ -851,7 +858,7 @@ private fun WifiConnectedBox(ssid: String) {
 }
 
 @Composable
-private fun SensorFailedBox(message: String, onRetry: () -> Unit) {
+internal fun SensorFailedBox(message: String, onRetry: () -> Unit) {
     val colors = PloCareColor
     val shape = RoundedCornerShape(8.dp)
     Column(
@@ -912,7 +919,7 @@ private fun badgeTextStyle() = PloCareTheme.typography.gnbLabel.copy(
 )
 
 @Composable
-private fun FallbackRow(title: String, action: String, onClick: () -> Unit) {
+internal fun FallbackRow(title: String, action: String, onClick: () -> Unit) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     val shape = RoundedCornerShape(8.dp)

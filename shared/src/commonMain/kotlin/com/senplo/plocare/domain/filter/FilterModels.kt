@@ -121,6 +121,9 @@ fun PurifierDevice.replacementDateRange(filterIds: Collection<String>, today: Lo
     return minOf(latestInstall, today)..today
 }
 
+/** A sensor by its server ID and the Wi-Fi MAC address. */
+data class PurifierSensor(val id: String, val mac: String)
+
 data class PurifierDevice(
     val id: String,
     val nickname: String,
@@ -143,8 +146,11 @@ data class PurifierDevice(
     val prvPressureKgf: Double? = 2.0,
     /** Usage so far today when [recentDailyUsageL] holds only complete days (server data). */
     val todayUsageL: Double? = null,
-    val hasRegisteredSensor: Boolean = false,
+    /** Sensors that the server registered for this purifier. */
+    val sensors: List<PurifierSensor> = emptyList(),
 ) {
+    val hasRegisteredSensor: Boolean get() = sensors.isNotEmpty()
+
     val supportsSinglePourReadout: Boolean
         get() = filtrationType.supportsSinglePourReadout
 }

@@ -12,6 +12,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.senplo.plocare.network.PloCareApi
 import com.senplo.plocare.network.PurifierSetup
+import com.senplo.plocare.network.toRequest
 import com.senplo.plocare.ui.login.LoginScreen
 import com.senplo.plocare.ui.login.PartnerSignupScreen
 import com.senplo.plocare.ui.settings.CompletedSettingsStore
@@ -134,6 +135,7 @@ fun PloCareNavHost(
                                 audience = route.audience,
                                 settingsKey = route.settingsKey,
                                 deviceTitle = deviceTitle,
+                                purifierId = route.deviceId,
                             ),
                         ) {
                             launchSingleTop = true
@@ -147,11 +149,20 @@ fun PloCareNavHost(
             val route = entry.toRoute<Route.FlowTest>()
             val audience = runCatching { AppAudience.valueOf(route.audience) }
                 .getOrDefault(AppAudience.USER)
+            val session = if (api != null && audience == AppAudience.USER) {
+                navController.rememberConsumerSession(entry, api)
+            } else {
+                null
+            }
             PloCareTheme(audience = audience) {
                 FlowTestScreen(
                     deviceTitle = route.deviceTitle,
                     draft = CompletedSettingsStore.get(route.settingsKey),
                     onBack = { navController.popBackStack() },
+                    sensors = session?.repository?.device(route.purifierId)?.sensors.orEmpty(),
+                    onCalibrate = api?.let { server ->
+                        { sensorId, measured -> server.calibrate(sensorId, measured.toRequest()).kvMlMin }
+                    },
                 )
             }
         }

@@ -41,14 +41,13 @@ class FlowTestFormTest {
     }
 
     @Test
-    fun sampleRunCountsDownSixtySecondsAndReachesOneMinuteOfFlow() {
+    fun countersRoundUpToWholeSeconds() {
         assertEquals(60, flowTestSecondsLeft(0))
         assertEquals(60, flowTestSecondsLeft(500))
         assertEquals(30, flowTestSecondsLeft(30_000))
         assertEquals(0, flowTestSecondsLeft(FLOW_TEST_MILLIS))
-        assertEquals("0.0", formatOneDecimal(sampleFlowTestLiters(0)))
-        assertEquals("0.8", formatOneDecimal(sampleFlowTestLiters(30_000)))
-        assertEquals("1.5", formatOneDecimal(sampleFlowTestLiters(FLOW_TEST_MILLIS)))
-        assertEquals("1.5", formatOneDecimal(sampleFlowTestLiters(FLOW_TEST_MILLIS * 2)))
+        assertEquals("0.8", formatOneDecimal(0.75))
+        assertEquals("5:00", formatMinutesSeconds(300))
+        assertEquals("0:09", formatMinutesSeconds(9))
     }
 }

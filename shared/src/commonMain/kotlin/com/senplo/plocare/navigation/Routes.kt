@@ -89,6 +89,8 @@ sealed interface Route {
         /** The wizard's completed-settings key, so the test shows the configured model. */
         val settingsKey: String,
         val deviceTitle: String,
+        /** Purifier whose registered sensor is tested. */
+        val purifierId: String = "",
     ) : Route
 
     @Serializable

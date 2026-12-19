@@ -14,10 +14,13 @@ import com.senplo.plocare.network.serverFailureMessage
 import com.senplo.plocare.scanner.ScanFrame
 import com.senplo.plocare.scanner.parseWifiQr
 import com.senplo.plocare.sensor.BluetoothUnavailableException
+import com.senplo.plocare.sensor.CalibrationLostException
+import com.senplo.plocare.sensor.SensorBusyException
 import com.senplo.plocare.sensor.SensorLabel
 import com.senplo.plocare.sensor.SensorNotFoundException
 import com.senplo.plocare.sensor.SensorProtocol
 import com.senplo.plocare.sensor.SensorSessionException
+import com.senplo.plocare.sensor.UnsupportedCommandException
 import com.senplo.plocare.sensor.UnsupportedSensorException
 import com.senplo.plocare.sensor.WifiFailure
 import com.senplo.plocare.sensor.WifiSetupException
@@ -394,6 +397,9 @@ internal fun Throwable.sensorFailureMessage(): String = when (this) {
     is SensorNotFoundException -> "센서를 찾지 못했어요. 센서 전원을 확인하고 휴대폰을 가까이 대 주세요."
     is SensorSessionException -> "센서 인증에 실패했어요. 이 센서의 라벨 QR이 맞는지 확인해 주세요."
     is UnsupportedSensorException -> "지원하지 않는 센서 펌웨어예요."
+    is UnsupportedCommandException -> "이 센서의 펌웨어는 아직 이 기능을 지원하지 않아요. 센서가 업데이트되면 쓸 수 있어요."
+    is SensorBusyException -> "센서가 기준을 다시 잡고 있어요. 1분 뒤에 다시 시도해 주세요."
+    is CalibrationLostException -> "시작한 지 5분이 지나서 보정이 취소됐어요. 처음부터 다시 해 주세요."
     is WifiSetupException -> when (reason) {
         WifiFailure.AUTH -> "Wi-Fi 비밀번호가 맞지 않아요. 공유기 QR을 다시 확인해 주세요."
         WifiFailure.NOT_FOUND -> "센서가 Wi-Fi를 찾지 못했어요. 2.4GHz Wi-Fi인지, 공유기가 가까운지 확인해 주세요."

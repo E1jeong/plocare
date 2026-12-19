@@ -88,6 +88,10 @@ class PloCareApi(
     suspend fun replaceFilters(purifierId: String, request: CreateReplacementRequest): PurifierResponse =
         authorized(HttpMethod.Post, "/v1/purifiers/$purifierId/replacements", request).read()
 
+    /** Submits a sensor's `CAL_END` measurement; the server computes the flow rate from it. */
+    suspend fun calibrate(sensorId: String, request: CalibrationRequest): CalibrationResponse =
+        authorized(HttpMethod.Post, "/v1/devices/$sensorId/calibrations", request).read()
+
     suspend fun undoReplacement(purifierId: String, replacementId: String) {
         authorized(HttpMethod.Delete, "/v1/purifiers/$purifierId/replacements/$replacementId")
     }

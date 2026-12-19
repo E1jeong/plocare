@@ -304,3 +304,13 @@ data class CreateClaimResponse(
 
 @Serializable
 data class ClaimStatusResponse(val status: ClaimStatus)
+
+@Serializable
+data class CalibrationRequest(
+    @SerialName("ref_ml") val refMl: Int,
+    @SerialName("on_ms") val onMs: Long,
+    val events: Int,
+)
+
+@Serializable
+data class CalibrationResponse(@SerialName("kv_ml_min") val kvMlMin: Int)
