@@ -48,7 +48,6 @@ import com.senplo.plocare.ui.components.PloCareCheckMark
 import com.senplo.plocare.ui.components.PloCareConfirmDialog
 import com.senplo.plocare.ui.components.PloCareSegmentedTab
 import com.senplo.plocare.ui.consumer.dashboard.AddPurifierSheet
-import com.senplo.plocare.ui.consumer.dashboard.usagePercentLabel
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 import org.jetbrains.compose.resources.painterResource
@@ -302,7 +301,7 @@ private fun PurchaseFilterRow(
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     val shape = RoundedCornerShape(8.dp)
-    val usage = "${usagePercentLabel(filter)} 사용 • ${dDayBadge(filter.effectiveRemainingDays)}"
+    val usage = filterChoiceUsage(filter)
 
     Row(
         modifier = Modifier

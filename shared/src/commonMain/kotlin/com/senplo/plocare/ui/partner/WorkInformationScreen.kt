@@ -39,6 +39,7 @@ import com.senplo.plocare.ui.components.PloCareCheckMark
 import com.senplo.plocare.ui.components.PloCareCheckboxStyle
 import com.senplo.plocare.ui.components.PloCareChip
 import com.senplo.plocare.ui.components.PloCareTextField
+import com.senplo.plocare.ui.consumer.dashboard.NO_SCHEDULE_LABEL
 import com.senplo.plocare.ui.consumer.support.SupportHeader
 import com.senplo.plocare.ui.consumer.waterreport.HistoryCard
 import com.senplo.plocare.ui.theme.PloCareColor
@@ -284,7 +285,11 @@ private fun FilterChoiceRow(
         Column(Modifier.weight(1f)) {
             Text("${filter.stage}단 ${filter.name}", style = PloCareTheme.typography.labelLarge, color = PloCareColor.TextMain)
             Text(
-                "권장 통수량의 ${filter.exhaustionPercent.roundToInt()}% 사용",
+                if (filter.hasSchedule) {
+                    "권장 통수량의 ${filter.exhaustionPercent.roundToInt()}% 사용"
+                } else {
+                    NO_SCHEDULE_LABEL
+                },
                 style = PloCareTheme.typography.labelMidMedium,
                 color = PloCareColor.Black50Muted,
             )

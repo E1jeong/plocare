@@ -46,6 +46,16 @@ class FilterCareCopyTest {
     }
 
     @Test
+    fun filterWithoutScheduleComesLastAndSaysSo() {
+        val unknown = sample(id = "u", usageL = 12.0, rated = 0.0, days = 0).copy(hasSchedule = false)
+        assertEquals(listOf("a", "u"), sortedByReplacement(listOf(unknown, sample(days = 40))).map { it.id })
+        assertEquals("주기 정보 없음", replacementBadge(unknown))
+        assertEquals("12L 사용 • 주기 정보 없음", filterChoiceUsage(unknown))
+        assertEquals("50% 사용 • D-40", filterChoiceUsage(sample(days = 40)))
+        assertEquals("교체할 날짜를 계산할 수 없어요", filterStatusDateLabel(unknown, today))
+    }
+
+    @Test
     fun usageFractionClampsToTrack() {
         assertEquals(0.98f, usageFraction(sample(percent = 98.0)), 0.001f)
         assertEquals(1f, usageFraction(sample(percent = 130.0)))

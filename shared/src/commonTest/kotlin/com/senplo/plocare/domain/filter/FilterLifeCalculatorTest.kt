@@ -247,6 +247,28 @@ class DashboardSnapshotTest {
     }
 
     @Test
+    fun filterWithoutCycleAndCapacityHasNoReplacementDate() {
+        val now = now()
+        val base = DashboardFixtures.kitchenPurifier(today, now)
+        fun unknown(stage: Int) = FilterCartridge(
+            id = "unknown-$stage",
+            stage = stage,
+            name = "세디먼트",
+            ratedCapacityL = 0.0,
+            baselineL = base.totalCumulativeL - 100.0,
+        )
+        val snapshot = buildDashboardSnapshot(base.copy(filters = base.filters + unknown(5) + unknown(6)), now, timeZone)
+
+        assertFalse(snapshot.filters.single { it.id == "unknown-5" }.hasSchedule)
+        assertFalse(snapshot.filters.single { it.id == "unknown-5" }.showReplacementRequest)
+        assertTrue(snapshot.filters.first().hasSchedule)
+        // It is neither the next replacement nor part of a bundle.
+        assertEquals(LocalDate(2026, 9, 22), snapshot.representativeDate)
+        assertEquals(setOf("kitchen-1", "kitchen-2"), snapshot.bundle?.filterIds?.toSet())
+        assertNull(buildDashboardSnapshot(base.copy(filters = listOf(unknown(1), unknown(2))), now, timeZone).bundle)
+    }
+
+    @Test
     fun cycleExpiryDrivesUrgencyBundleAndTankCumulativeRule() {
         val now = now()
         val base = DashboardFixtures.kitchenPurifier(today, now)

@@ -3,6 +3,7 @@ package com.senplo.plocare.ui.partner
 import com.senplo.plocare.domain.filter.DashboardSnapshot
 import com.senplo.plocare.domain.filter.FilterColorLevel
 import com.senplo.plocare.domain.filter.FilterSnapshot
+import com.senplo.plocare.ui.consumer.dashboard.NO_SCHEDULE_LABEL
 import com.senplo.plocare.domain.filter.PurifierDevice
 import kotlin.math.round
 
@@ -61,6 +62,7 @@ internal fun partnerFilterLabel(snapshot: DashboardSnapshot, filter: FilterSnaps
     filter.colorLevel == FilterColorLevel.EXHAUSTED -> "즉시 교체"
     snapshot.bundle?.filterIds?.contains(filter.id) == true -> "묶음 후보"
     filter.colorLevel == FilterColorLevel.REPLACE_SOON -> "교체 임박"
+    !filter.hasSchedule -> NO_SCHEDULE_LABEL
     else -> "정상"
 }
 

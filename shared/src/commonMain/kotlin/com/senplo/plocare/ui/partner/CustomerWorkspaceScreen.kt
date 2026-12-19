@@ -188,11 +188,13 @@ private fun FilterWearSection(rows: List<WorkspaceFilterRow>) {
                             PartnerBadge(row.badge, colors.Primary, colors.Primary.copy(alpha = 0.1f))
                         }
                     }
-                    Text(
-                        text = "${row.percent}%",
-                        style = typography.labelLarge,
-                        color = if (row.exhausted) colors.StatusAlert else colors.TextMain,
-                    )
+                    row.percent?.let { percent ->
+                        Text(
+                            text = "$percent%",
+                            style = typography.labelLarge,
+                            color = if (row.exhausted) colors.StatusAlert else colors.TextMain,
+                        )
+                    }
                 }
             }
         }

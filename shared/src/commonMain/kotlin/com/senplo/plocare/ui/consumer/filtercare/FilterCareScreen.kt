@@ -342,7 +342,7 @@ private fun FilterStatusRow(filter: FilterSnapshot, snapshot: DashboardSnapshot)
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = dDayBadge(filter.effectiveRemainingDays),
+                        text = replacementBadge(filter),
                         style = chipTextStyle(),
                         color = colors.Black60Body,
                     )

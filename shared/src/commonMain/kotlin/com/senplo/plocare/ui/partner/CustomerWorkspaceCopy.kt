@@ -9,7 +9,8 @@ import kotlin.math.roundToInt
 internal data class WorkspaceFilterRow(
     val label: String,
     val badge: String,
-    val percent: Int,
+    /** Null when the replacement date is unknown. */
+    val percent: Int?,
     /** Red badge and percentage (Figma `즉시 교체`); every other state uses the primary badge. */
     val exhausted: Boolean,
 )
@@ -24,7 +25,7 @@ internal fun workspaceFilterRows(snapshot: DashboardSnapshot?, visit: PartnerVis
             WorkspaceFilterRow(
                 label = stageFilterLabel(filter.stage, filter.filterType),
                 badge = partnerFilterLabel(snapshot, filter),
-                percent = filter.exhaustionPercent.roundToInt(),
+                percent = filter.exhaustionPercent.roundToInt().takeIf { filter.hasSchedule },
                 exhausted = filter.colorLevel == FilterColorLevel.EXHAUSTED,
             )
         }

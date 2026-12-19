@@ -38,6 +38,8 @@ data class FilterSnapshot(
     val effectiveDate: LocalDate = estimatedDate,
     val effectiveRemainingDays: Int = remainingDays,
     val replacementReason: ReplacementReason = ReplacementReason.CAPACITY,
+    /** False with neither a rated capacity nor a cycle: the date and percentage fields then mean nothing. */
+    val hasSchedule: Boolean = true,
 ) {
     val fillFraction: Float
         get() = if (ratedCapacityL > 0.0) {
@@ -145,11 +147,13 @@ fun buildDashboardSnapshot(
             effectiveDate = effectiveDate,
             effectiveRemainingDays = effectiveDays,
             replacementReason = reason,
+            hasSchedule = capacityDate != null || cycleExpiry != null,
         )
     }
 
+    val scheduled = filters.filter { it.hasSchedule }
     val clusters = FilterLifeCalculator.bundleClusters(
-        filters.map { it.id to it.effectiveRemainingDays },
+        scheduled.map { it.id to it.effectiveRemainingDays },
     )
     val bundleFilters = clusters
         .map { ids -> filters.filter { it.id in ids } }
@@ -165,7 +169,7 @@ fun buildDashboardSnapshot(
         )
     }
 
-    val representative = filters.minByOrNull { it.effectiveRemainingDays }
+    val representative = scheduled.minByOrNull { it.effectiveRemainingDays }
     return DashboardSnapshot(
         device = device,
         today = today,

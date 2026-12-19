@@ -57,16 +57,24 @@ internal fun syncLabel(elapsed: Duration): String {
 
 internal fun filterTitle(filter: FilterSnapshot): String = "${filter.stage}단 ${filter.name}"
 
-/** `사용 L / 정격 L`; cycle-only filters (no rated liters, `CAT-01`) show their expiry date instead. */
-internal fun usageOverRated(filter: FilterSnapshot): String =
-    if (filter.ratedCapacityL > 0.0) {
-        "${formatIntWithComma(round(filter.usageL).toInt())}/${formatIntWithComma(round(filter.ratedCapacityL).toInt())}L"
-    } else {
-        "${formatKoreanMonthDay(filter.effectiveDate)} 주기 만료"
-    }
+/** A filter whose replacement date cannot be calculated ([FilterSnapshot.hasSchedule]). */
+internal const val NO_SCHEDULE_LABEL = "주기 정보 없음"
 
+/** `사용 L / 정격 L`; cycle-only filters (no rated liters, `CAT-01`) show their expiry date instead. */
+internal fun usageOverRated(filter: FilterSnapshot): String = when {
+    filter.ratedCapacityL > 0.0 ->
+        "${formatIntWithComma(round(filter.usageL).toInt())}/${formatIntWithComma(round(filter.ratedCapacityL).toInt())}L"
+    filter.hasSchedule -> "${formatKoreanMonthDay(filter.effectiveDate)} 주기 만료"
+    else -> NO_SCHEDULE_LABEL
+}
+
+/** `98%`; without a schedule there is no percentage, so the liters used so far (`12L`) stand in. */
 internal fun usagePercentLabel(filter: FilterSnapshot): String =
-    "${filter.exhaustionPercent.roundToInt().coerceAtLeast(0)}%"
+    if (filter.hasSchedule) {
+        "${filter.exhaustionPercent.roundToInt().coerceAtLeast(0)}%"
+    } else {
+        "${formatIntWithComma(round(filter.usageL).toInt())}L"
+    }
 
 internal fun gaugeFilledCells(exhaustionPercent: Double): Int =
     ceil(exhaustionPercent / (100.0 / GAUGE_CELL_COUNT)).toInt().coerceIn(0, GAUGE_CELL_COUNT)
@@ -86,7 +94,7 @@ internal data class ReplacementBannerCopy(
  * replacement date once it is within [FilterLifeCalculator.BUNDLE_PROXIMITY_DAYS] days.
  */
 internal fun replacementBanner(snapshot: DashboardSnapshot): ReplacementBannerCopy? {
-    val nearest = snapshot.filters.minByOrNull { it.effectiveRemainingDays } ?: return null
+    val nearest = snapshot.filters.filter { it.hasSchedule }.minByOrNull { it.effectiveRemainingDays } ?: return null
     if (nearest.effectiveRemainingDays > FilterLifeCalculator.BUNDLE_PROXIMITY_DAYS) return null
 
     val date = nearest.effectiveDate
@@ -127,7 +135,7 @@ internal data class ReplacementForecastCopy(
  * nearest filter as the one worth replacing together. When the modal appears is a feature-phase decision.
  */
 internal fun replacementForecast(snapshot: DashboardSnapshot): ReplacementForecastCopy? {
-    val sorted = snapshot.filters.sortedBy { it.effectiveRemainingDays }
+    val sorted = snapshot.filters.filter { it.hasSchedule }.sortedBy { it.effectiveRemainingDays }
     val nearest = sorted.firstOrNull() ?: return null
     val companion = sorted.getOrNull(1)
     val purchaseBy = nearest.effectiveDate.minus(PURCHASE_LEAD_DAYS, DateTimeUnit.DAY)

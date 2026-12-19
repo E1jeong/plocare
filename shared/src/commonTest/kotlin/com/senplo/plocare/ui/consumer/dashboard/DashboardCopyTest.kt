@@ -35,6 +35,19 @@ class DashboardCopyTest {
     }
 
     @Test
+    fun filterWithoutScheduleIsNotForecast() {
+        val unknown = sampleFilter(usageL = 12.4, rated = 0.0, percent = 0.0, days = 0).copy(hasSchedule = false)
+        assertEquals("주기 정보 없음", usageOverRated(unknown))
+        assertEquals("12L", usagePercentLabel(unknown))
+        assertNull(replacementBanner(snapshotWith(unknown)))
+        assertNull(replacementForecast(snapshotWith(unknown)))
+
+        val due = sampleFilter(id = "b", stage = 2, days = 10)
+        assertEquals("b", replacementBanner(snapshotWith(unknown, due))?.filterId)
+        assertNull(replacementForecast(snapshotWith(unknown, due))?.companionLine)
+    }
+
+    @Test
     fun gaugeFillsOneCellPerTenPercent() {
         assertEquals(0, gaugeFilledCells(0.0))
         assertEquals(0, gaugeFilledCells(-5.0))
