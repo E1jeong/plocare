@@ -263,7 +263,7 @@ private fun ReplacementSummary(device: PurifierDevice, record: FilterReplacement
                 )
             }
         }
-        MutedText(historyTotalLabel(record))
+        historyTotalLabel(record)?.let { MutedText(it) }
     }
 }
 

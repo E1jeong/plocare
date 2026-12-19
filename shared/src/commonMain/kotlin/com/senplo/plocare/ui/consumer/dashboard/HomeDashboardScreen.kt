@@ -326,7 +326,8 @@ private fun PurifierDashboard(
                 DashboardHeader(
                     device = selected,
                     filterCount = snapshot.filters.size,
-                    syncText = syncLabel(now - selected.lastTelemetryAt),
+                    // Without a sensor there is nothing to receive.
+                    syncText = if (selected.hasRegisteredSensor) syncLabel(now - selected.lastTelemetryAt) else null,
                     onOpenSwitcher = { switcherOpen = true },
                     onOpenDeviceSettings = onOpenDeviceSettings,
                 )
@@ -498,7 +499,7 @@ private fun ReplacementBanner(
 private fun DashboardHeader(
     device: PurifierDevice,
     filterCount: Int,
-    syncText: String,
+    syncText: String?,
     onOpenSwitcher: () -> Unit,
     onOpenDeviceSettings: () -> Unit,
 ) {
@@ -552,13 +553,15 @@ private fun DashboardHeader(
                     HeaderChip(text = NO_SENSOR_LABEL, color = colors.Black50Muted)
                 }
                 HeaderChip(text = "${filterCount}개 필터", color = colors.Primary)
-                Text(
-                    text = syncText,
-                    style = chipTextStyle(),
-                    color = colors.Black50Muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (syncText != null) {
+                    Text(
+                        text = syncText,
+                        style = chipTextStyle(),
+                        color = colors.Black50Muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         Box(

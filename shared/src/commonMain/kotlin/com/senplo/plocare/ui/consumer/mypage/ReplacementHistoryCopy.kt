@@ -15,8 +15,9 @@ import kotlinx.datetime.toLocalDateTime
 internal fun historyDateLabel(date: LocalDate): String =
     "${date.year}.${(date.month.ordinal + 1).toString().padStart(2, '0')}.${date.day.toString().padStart(2, '0')}"
 
-internal fun historyTotalLabel(record: FilterReplacementRecord): String =
-    "누적 ${formatIntWithComma(round(record.cumulativeL).toInt())}L 사용 시점"
+/** Null without any measured water, e.g. before a sensor is registered. */
+internal fun historyTotalLabel(record: FilterReplacementRecord): String? =
+    round(record.cumulativeL).toInt().takeIf { it > 0 }?.let { "누적 ${formatIntWithComma(it)}L 사용 시점" }
 
 /** `12월 20일 13:05까지 취소할 수 있어요`. */
 internal fun undoDeadlineLabel(until: Instant, timeZone: TimeZone): String {

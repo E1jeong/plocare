@@ -6,6 +6,7 @@ import com.senplo.plocare.domain.filter.replacedFilters
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 
@@ -16,6 +17,7 @@ class ReplacementHistoryCopyTest {
         val record = device.replacementHistory[1]
         assertEquals("2026.03.15", historyDateLabel(record.replacedOn))
         assertEquals("누적 3,120L 사용 시점", historyTotalLabel(record))
+        assertNull(historyTotalLabel(record.copy(cumulativeL = 0.0)))
         assertEquals(listOf(1, 2), device.replacedFilters(record).map { it.stage })
     }
 
