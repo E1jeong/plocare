@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -427,18 +429,23 @@ internal fun ManualWifiSheet(
                     ),
                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingContent = {
-                        Text(
-                            text = if (showPassword) "숨김" else "표시",
-                            style = typography.labelMidMedium,
-                            color = colors.Primary,
+                        Box(
                             modifier = Modifier
+                                .touchTargetInTextLine()
                                 .clip(RoundedCornerShape(4.dp))
                                 .clickable(
                                     role = Role.Button,
                                     onClickLabel = if (showPassword) "비밀번호 숨기기" else "비밀번호 표시",
                                 ) { showPassword = !showPassword }
-                                .padding(4.dp),
-                        )
+                                .padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            Text(
+                                text = if (showPassword) "숨김" else "표시",
+                                style = typography.labelMidMedium,
+                                color = colors.Primary,
+                            )
+                        }
                     },
                 )
             }
@@ -457,6 +464,16 @@ internal const val NEARBY_EMPTY_MESSAGE = "주변에서 센서를 찾지 못했�
 
 /** Room for pasted spaces around the 8-character code; [normalizePop] trims them. */
 private const val POP_INPUT_LIMIT = 16
+
+/** At least 48 dp in both directions, but as high as a text line for the layout, so that the field stays 48 dp high. */
+private fun Modifier.touchTargetInTextLine(): Modifier = layout { measurable, constraints ->
+    val target = 48.dp.roundToPx()
+    val placeable = measurable.measure(
+        constraints.copy(minWidth = target.coerceAtMost(constraints.maxWidth), minHeight = target, maxHeight = maxOf(target, constraints.maxHeight)),
+    )
+    val lineHeight = 24.dp.roundToPx().coerceAtMost(placeable.height)
+    layout(placeable.width, lineHeight) { placeable.place(0, (lineHeight - placeable.height) / 2) }
+}
 
 /** Keeps the router's name and password out of password managers, which would save them as a PloCare login (UI-08). */
 private fun Modifier.notAutofilled(): Modifier = semantics { contentDataType = ContentDataType.None }

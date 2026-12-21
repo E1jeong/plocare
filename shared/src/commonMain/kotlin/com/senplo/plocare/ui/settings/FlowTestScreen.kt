@@ -358,7 +358,11 @@ private fun CalibrationContent(
                     color = colors.TextMain,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
-                Stat(label = "새 유량", value = "${formatOneDecimal(state.flowMlPerMinute / 1_000.0)} L/분")
+                Stat(
+                    label = "새 유량",
+                    value = "${formatOneDecimal(state.flowMlPerMinute / 1_000.0)} L/분",
+                    horizontalAlignment = Alignment.Start,
+                )
                 if (state.limited) {
                     NoticeText("측정한 유량이 정수기의 보통 범위를 벗어나서 가장 가까운 값으로 맞췄어요. 받은 양이 맞는지 확인해 주세요.")
                 }
@@ -466,10 +470,15 @@ private fun ProgressBar(progress: Float) {
 }
 
 @Composable
-private fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
+private fun Stat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
+) {
     Column(
         modifier = modifier.semantics(mergeDescendants = true) {},
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = horizontalAlignment,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(text = label, style = PloCareTheme.typography.labelMidMedium, color = PloCareColor.Black50Muted)
