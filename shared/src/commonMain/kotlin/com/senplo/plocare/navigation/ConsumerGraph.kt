@@ -20,6 +20,7 @@ import androidx.navigation.toRoute
 import com.senplo.plocare.auth.rememberGoogleAuthService
 import com.senplo.plocare.di.replacementReminders
 import com.senplo.plocare.domain.filter.DashboardSnapshot
+import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.domain.filter.buildDashboardSnapshot
 import com.senplo.plocare.ui.consumer.AccountServer
 import com.senplo.plocare.network.ApiException
@@ -53,8 +54,11 @@ import com.senplo.plocare.ui.settings.PurifierAdder
 import com.senplo.plocare.ui.theme.AppAudience
 import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 internal const val CONSUMER_TAB_KEY = "consumerTab"
 internal const val CONSUMER_FILTER_IDS_KEY = "consumerFilterIds"
@@ -383,6 +387,22 @@ internal fun NavHostController.rememberConsumerSession(entry: NavBackStackEntry,
         val owner = getBackStackEntry<Route.ConsumerMain>()
         ViewModelProvider.create(owner, consumerSessionFactory(owner, api))[ConsumerDeviceSession::class]
     }
+
+/**
+ * The purifier with this [id], also when the list arrives later. Android can restore a screen above the main screen
+ * after it ended the app; the main screen, which reads the list, is then not shown, so this reads it until it arrives.
+ */
+@Composable
+internal fun ConsumerDeviceSession.loadedDevice(id: String, retryAfter: Duration = 5.seconds): PurifierDevice? {
+    LaunchedEffect(this) {
+        while (loadState.value != DeviceLoadState.Ready) {
+            refresh()
+            if (loadState.value != DeviceLoadState.Ready) delay(retryAfter)
+        }
+    }
+    val devices by devices.collectAsState()
+    return devices.find { it.id == id }
+}
 
 /** Null when no purifier is registered. */
 @Composable

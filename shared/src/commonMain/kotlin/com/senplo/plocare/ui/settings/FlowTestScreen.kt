@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +58,8 @@ import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * 1-minute flow test (drafts 535:1952, 535:1999, 535:2048; user decision 2026-12-04), opened from the wizard
@@ -72,8 +75,11 @@ internal fun FlowTestScreen(
     onBack: () -> Unit,
     /** Registered sensors of the purifier; empty without a server. */
     sensors: List<PurifierSensor> = emptyList(),
-    /** False for a tank purifier: the test then tells only whether water is detected, and no calibration starts. */
-    showsAmount: Boolean = true,
+    /**
+     * False for a tank purifier: the test then tells only whether water is detected, and no calibration starts. Null
+     * does the same until the type is known. This and [sensors] can change while the test runs.
+     */
+    showsAmount: Boolean? = true,
     /** Sends a calibration of the sensor with this server ID and returns the flow rate in mL/min. */
     onCalibrate: (suspend (sensorId: String, SensorCalibration) -> Int)? = null,
 ) {
@@ -81,7 +87,7 @@ internal fun FlowTestScreen(
     val typography = PloCareTheme.typography
     val setup = remember { SensorSetupSession() }
     DisposableEffect(setup) { onDispose { setup.release() } }
-    val test = remember { FlowTestController(setup, sensors, showsAmount) }
+    val test = rememberFlowTestController(setup, sensors)
     val bluetooth = rememberBluetoothPermission()
     val scope = rememberCoroutineScope()
     var job by remember { mutableStateOf<Job?>(null) }
@@ -217,6 +223,17 @@ internal fun FlowTestScreen(
     }
 }
 
+/** Keeps one controller, and with it the connection and the test, when the registered [sensors] arrive later. */
+@Composable
+internal fun rememberFlowTestController(
+    setup: SensorSetupSession,
+    sensors: List<PurifierSensor>,
+    duration: Duration = FLOW_TEST_MILLIS.milliseconds,
+): FlowTestController {
+    val current by rememberUpdatedState(sensors)
+    return remember(setup) { FlowTestController(setup, { current }, duration) }
+}
+
 /** The label code is never stored, so a sensor is identified by its label again. */
 @Composable
 private fun SensorPickerCard(sensors: List<PurifierSensor>, onLabel: (SensorLabel) -> Unit) {
@@ -240,7 +257,7 @@ private fun SensorPickerCard(sensors: List<PurifierSensor>, onLabel: (SensorLabe
 }
 
 @Composable
-private fun TestProgressCard(state: FlowTestState, showsAmount: Boolean) {
+private fun TestProgressCard(state: FlowTestState, showsAmount: Boolean?) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     val elapsed = when (state) {
@@ -278,15 +295,16 @@ private fun TestProgressCard(state: FlowTestState, showsAmount: Boolean) {
                 color = if (state.waterFlowing == true) colors.Primary else colors.Black50Muted,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
-            is FlowTestState.Done -> ResultContent(state.result, showsAmount)
-            FlowTestState.Ready -> if (!showsAmount) NoticeText(TANK_TEST_MESSAGE)
+            is FlowTestState.Done -> ResultContent(state.result.visibleResult(showsAmount), showsAmount)
+            FlowTestState.Ready -> if (showsAmount == false) NoticeText(TANK_TEST_MESSAGE)
             else -> Unit
         }
+        if (showsAmount == null) NoticeText(UNKNOWN_TYPE_MESSAGE)
     }
 }
 
 @Composable
-private fun ResultContent(result: FlowTestResult, showsAmount: Boolean) {
+private fun ResultContent(result: FlowTestResult, showsAmount: Boolean?) {
     if (result is FlowTestResult.Measured) {
         Row(modifier = Modifier.fillMaxWidth()) {
             Stat(label = "흐른 양", value = "${formatOneDecimal(result.liters)} L", modifier = Modifier.weight(1f))

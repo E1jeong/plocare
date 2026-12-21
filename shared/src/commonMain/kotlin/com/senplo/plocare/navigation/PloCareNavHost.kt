@@ -155,7 +155,7 @@ fun PloCareNavHost(
             } else {
                 null
             }
-            val device = session?.repository?.device(route.purifierId)
+            val device = session?.loadedDevice(route.purifierId)
             val draft = CompletedSettingsStore.get(route.settingsKey)
             PloCareTheme(audience = audience) {
                 FlowTestScreen(
@@ -163,7 +163,12 @@ fun PloCareNavHost(
                     draft = draft,
                     onBack = { navController.popBackStack() },
                     sensors = device?.sensors.orEmpty(),
-                    showsAmount = flowTestShowsAmount(device, draft),
+                    showsAmount = flowTestShowsAmount(
+                        device,
+                        draft,
+                        // A purifier that the wizard has just registered has no ID here, only its draft.
+                        awaitsDevice = session != null && (route.purifierId != NEW_PURIFIER_ID || draft == null),
+                    ),
                     onCalibrate = api?.let { server ->
                         { sensorId, measured -> server.calibrate(sensorId, measured.toRequest()).kvMlMin }
                     },

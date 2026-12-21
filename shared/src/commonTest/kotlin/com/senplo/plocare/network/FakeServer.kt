@@ -11,6 +11,7 @@ import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.Job
 
 internal const val NOW = 1_797_400_000L
 
@@ -23,10 +24,14 @@ internal class FakeServer(settings: Settings = MapSettings(), signedIn: Boolean 
     val bodies = mutableMapOf<String, String>()
     var lastAuthorization: String? = null
     var offline = false
+
+    /** Answers wait for it. */
+    var gate: Job? = null
     val sessions = SessionStore(settings) { NOW }
     private val client = HttpClientFactory.configure(
         HttpClient(
             MockEngine { request ->
+                gate?.join()
                 if (offline) throw IllegalStateException("no route to host")
                 val key = "${request.method.value} ${request.url.encodedPath}"
                 calls += key

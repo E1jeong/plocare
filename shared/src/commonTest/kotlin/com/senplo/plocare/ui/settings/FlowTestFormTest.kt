@@ -60,13 +60,33 @@ class FlowTestFormTest {
                 catalog = PurifierModelCatalogEntry("m1", MakerGroup.MAJOR, "코웨이", "탱크형", "CHP-5711L", emptyList(), emptyList(), type),
             ),
         )
-        assertTrue(flowTestShowsAmount(direct, null))
-        assertFalse(flowTestShowsAmount(tank, null))
-        // A purifier that the wizard has just registered is not in the repository yet.
-        assertFalse(flowTestShowsAmount(null, draft(FiltrationType.TANK)))
-        assertTrue(flowTestShowsAmount(null, draft(FiltrationType.DIRECT)))
-        // A model that is not in the catalog has no known type and counts as direct.
-        assertTrue(flowTestShowsAmount(null, finished))
+        for (awaitsDevice in listOf(true, false)) {
+            assertEquals(true, flowTestShowsAmount(direct, null, awaitsDevice))
+            assertEquals(false, flowTestShowsAmount(tank, null, awaitsDevice))
+            // A purifier that the wizard has just registered is not in the repository yet.
+            assertEquals(false, flowTestShowsAmount(null, draft(FiltrationType.TANK), awaitsDevice))
+            assertEquals(true, flowTestShowsAmount(null, draft(FiltrationType.DIRECT), awaitsDevice))
+        }
+        // A model that is not in the catalog has no known type and counts as direct; so do the sample and Partner tests.
+        assertEquals(true, flowTestShowsAmount(null, finished, awaitsDevice = false))
+        assertEquals(true, flowTestShowsAmount(null, null, awaitsDevice = false))
+        // A registered purifier that is not loaded can still be a tank.
+        assertNull(flowTestShowsAmount(null, null, awaitsDevice = true))
+        assertNull(flowTestShowsAmount(null, finished, awaitsDevice = true))
+    }
+
+    @Test
+    fun onlyADirectPurifierShowsTheMeasuredAmount() {
+        val measured = FlowTestResult.Measured(1.2, 1.5)
+        val uncalibrated = FlowTestResult.Uncalibrated(30_000)
+        assertEquals(measured, measured.visibleResult(true))
+        assertEquals(uncalibrated, uncalibrated.visibleResult(true))
+        for (showsAmount in listOf(false, null)) {
+            assertEquals(FlowTestResult.WaterDetected, measured.visibleResult(showsAmount))
+            assertEquals(FlowTestResult.WaterDetected, uncalibrated.visibleResult(showsAmount))
+            assertEquals(FlowTestResult.NoWater, FlowTestResult.NoWater.visibleResult(showsAmount))
+            assertEquals(FlowTestResult.SensorRestarted, FlowTestResult.SensorRestarted.visibleResult(showsAmount))
+        }
     }
 
     @Test
@@ -75,7 +95,10 @@ class FlowTestFormTest {
         assertTrue("감지됐어요" in detected)
         assertFalse(detected.contains(Regex("[0-9]|L")))
         assertTrue("더 받은 뒤" in flowTestNotice(FlowTestResult.NoWater, showsAmount = false).orEmpty())
-        assertTrue("관에 붙어" in flowTestNotice(FlowTestResult.NoWater, showsAmount = true).orEmpty())
+        // The tank advice needs a known tank.
+        for (showsAmount in listOf(true, null)) {
+            assertTrue("관에 붙어" in flowTestNotice(FlowTestResult.NoWater, showsAmount).orEmpty())
+        }
         assertNull(flowTestNotice(FlowTestResult.Measured(1.2, 1.5), showsAmount = true))
     }
 
@@ -86,6 +109,7 @@ class FlowTestFormTest {
             assertEquals(CalibrationOffer.AVAILABLE, calibrationOffer(state, isRegisteredSensor = true, showsAmount = true))
             assertEquals(CalibrationOffer.BLOCKED, calibrationOffer(state, isRegisteredSensor = true, showsAmount = false))
             assertEquals(CalibrationOffer.HIDDEN, calibrationOffer(state, isRegisteredSensor = false, showsAmount = true))
+            assertEquals(CalibrationOffer.HIDDEN, calibrationOffer(state, isRegisteredSensor = true, showsAmount = null))
         }
         assertEquals(CalibrationOffer.HIDDEN, calibrationOffer(FlowTestState.NeedsSensor, isRegisteredSensor = true, showsAmount = false))
     }

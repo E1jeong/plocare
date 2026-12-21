@@ -32,7 +32,7 @@ internal sealed interface FlowTestResult {
     /** The sensor saw water but has no flow rate yet, so it cannot tell the amount. */
     data class Uncalibrated(val waterMillis: Long) : FlowTestResult
 
-    /** The sensor of a tank purifier saw water; the amount is not the user's draw, so it is not told. */
+    /** The sensor saw water, but the amount is not told ([visibleResult]). */
     data object WaterDetected : FlowTestResult
 
     data object NoWater : FlowTestResult
@@ -41,14 +41,13 @@ internal sealed interface FlowTestResult {
     data object SensorRestarted : FlowTestResult
 }
 
-/** Without [showsAmount] the result only tells whether water was detected ([flowTestShowsAmount]). */
-internal fun flowTestResult(start: SensorUsage, end: SensorUsage, showsAmount: Boolean = true): FlowTestResult {
+/** What the sensor measured; [visibleResult] decides how much of it the user sees. */
+internal fun flowTestResult(start: SensorUsage, end: SensorUsage): FlowTestResult {
     val waterMillis = end.onMillisTotal - start.onMillisTotal
     val volumeMl = end.volumeMlTotal - start.volumeMlTotal
     return when {
         waterMillis < 0 || volumeMl < 0 -> FlowTestResult.SensorRestarted
         waterMillis == 0L -> FlowTestResult.NoWater
-        !showsAmount -> FlowTestResult.WaterDetected
         !start.hasFlowRate || !end.hasFlowRate -> FlowTestResult.Uncalibrated(waterMillis)
         else -> FlowTestResult.Measured(volumeMl / 1_000.0, volumeMl * 60.0 / waterMillis)
     }
@@ -66,20 +65,21 @@ internal sealed interface FlowTestState {
 
     data object Finishing : FlowTestState
 
+    /** Show [result] only through [visibleResult]. */
     data class Done(val result: FlowTestResult) : FlowTestState
 
     data class Failed(val message: String) : FlowTestState
 }
 
 /**
- * The 1-minute flow test on one sensor. [sensors] are the registered sensors of the purifier; when there are any,
- * only they are accepted, because the result is shown for this purifier.
+ * The 1-minute flow test on one sensor. [sensors] gives the registered sensors of the purifier; when there are any,
+ * only they are accepted, because the result is shown for this purifier. They are read again for every connection and
+ * test, because the purifier list can arrive after this screen.
  */
 @Stable
 internal class FlowTestController(
     private val setup: SensorSetupSession,
-    private val sensors: List<PurifierSensor> = emptyList(),
-    private val showsAmount: Boolean = true,
+    private val sensors: () -> List<PurifierSensor> = { emptyList() },
     private val duration: Duration = FLOW_TEST_MILLIS.milliseconds,
     private val pollInterval: Duration = 3.seconds,
 ) {
@@ -91,10 +91,7 @@ internal class FlowTestController(
 
     /** Connects and reads the usage once, so that a sensor without this function says so before the water runs. */
     suspend fun connect(label: SensorLabel) {
-        if (sensors.isNotEmpty() && sensors.none { it.hasName(label.name) }) {
-            state = FlowTestState.Failed(otherSensorMessage(sensors))
-            return
-        }
+        if (refusesOtherSensor(label)) return
         this.label = label
         state = FlowTestState.Connecting(label.name)
         guarded {
@@ -109,6 +106,7 @@ internal class FlowTestController(
 
     suspend fun run() {
         val label = label ?: return
+        if (refusesOtherSensor(label)) return
         state = FlowTestState.Running(0L, null)
         guarded {
             val start = setup.usage(label)
@@ -129,7 +127,7 @@ internal class FlowTestController(
                 polling.cancelAndJoin()
             }
             state = FlowTestState.Finishing
-            state = FlowTestState.Done(flowTestResult(start, setup.usage(label), showsAmount))
+            state = FlowTestState.Done(flowTestResult(start, setup.usage(label)))
         }
     }
 
@@ -145,6 +143,13 @@ internal class FlowTestController(
 
     fun fail(message: String) {
         state = FlowTestState.Failed(message)
+    }
+
+    private fun refusesOtherSensor(label: SensorLabel): Boolean {
+        val registered = sensors()
+        if (registered.isEmpty() || registered.any { it.hasName(label.name) }) return false
+        state = FlowTestState.Failed(otherSensorMessage(registered))
+        return true
     }
 
     private suspend fun guarded(block: suspend () -> Unit) {
