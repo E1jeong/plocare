@@ -96,6 +96,12 @@ class SensorClient(
         return parseCalibration(accepted(SensorProtocol.OP_CAL_END, calibrationEndPayload(volumeMl)).extra)
     }
 
+    /** Blinks the status LED for [seconds] (firmware `0.4.0`); a repeat replaces the remaining time. */
+    suspend fun identify(seconds: Int) {
+        require(seconds in SensorProtocol.IDENTIFY_SECONDS) { "Seconds must be 0-60" }
+        accepted(SensorProtocol.OP_IDENTIFY, byteArrayOf(seconds.toByte()))
+    }
+
     /** Sends a command that changes no stored state and returns its ACK, or throws the reason of the refusal. */
     private suspend fun accepted(opcode: Int, payload: ByteArray = ByteArray(0)): SensorAck {
         val ack = command(opcode, payload)

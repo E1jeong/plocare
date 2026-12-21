@@ -40,9 +40,12 @@ internal fun sessionResp1(token: ByteArray) = ProtoWriter()
     }
     .toByteArray()
 
+/** Answer of [FakeSensor] to `IDENTIFY`. */
+internal enum class FakeIdentify { WORKS, DROPS_LINK }
+
 /**
  * Device side of firmware `0.2.0` for tests: Security 1, `senplo-model`, `senplo-cmd` (`REQ_DIAG`, `SET_CLAIM`,
- * `REQ_USAGE`, `CAL_BEGIN`, and `CAL_END`),
+ * `REQ_USAGE`, `CAL_BEGIN`, `CAL_END`, and `IDENTIFY`),
  * `prov-config`, and `prov-ctrl`. [wifiStates] are the `wifi_sta_state` values reported after apply, in
  * order; the last one repeats. [failReason] goes with state 3 (ConnectionFailed).
  */
@@ -57,6 +60,8 @@ internal class FakeSensor(
     private val measured: SensorCalibration? = null,
     /** Applies refused first, as while the sensor reconnects to its stored network. */
     private val refusedApplies: Int = 0,
+    /** Null for firmware without `IDENTIFY`. */
+    private val identify: FakeIdentify? = FakeIdentify.WORKS,
 ) : SensorLink {
     private var usageReads = 0
     private var calibrating = false
@@ -69,6 +74,7 @@ internal class FakeSensor(
     var configWrites = 0
     var applies = 0
     var claimToken: String? = null
+    val identifySeconds = mutableListOf<Int>()
     private val provider = CryptographyProvider.Default
     private var stream: CtrStream? = null
     private var clientPublic = ByteArray(0)
@@ -145,6 +151,14 @@ internal class FakeSensor(
                     calibrating = false
                     ack(0) + byteArrayOf(1, measured.events.toByte(), 0, 0) + le(measured.onMillis, 4) +
                         plain.copyOfRange(SensorProtocol.HEADER_SIZE, SensorProtocol.HEADER_SIZE + 4)
+                }
+                SensorProtocol.OP_IDENTIFY -> when (identify) {
+                    null -> ack(1, 3)
+                    FakeIdentify.DROPS_LINK -> {
+                        closed = true
+                        throw SensorException("link lost")
+                    }
+                    FakeIdentify.WORKS -> ack(0).also { identifySeconds += plain[SensorProtocol.HEADER_SIZE].toInt() }
                 }
                 else -> ack(0) + ByteArray(18).also { it[0] = 1 }
             }

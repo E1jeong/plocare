@@ -29,9 +29,13 @@ object SensorProtocol {
     const val OP_REQ_USAGE = 0x22
     const val OP_REBOOT = 0x30
     const val OP_FACTORY_RESET = 0x31
+    const val OP_IDENTIFY = 0x32
 
     /** The amounts of water that `CAL_END` accepts. */
     val CALIBRATION_VOLUME_ML = 100..5_000
+
+    /** How long `IDENTIFY` can blink the LED; 0 stops it. */
+    val IDENTIFY_SECONDS = 0..60
 
     internal const val RESULT_OK = 0
     internal const val RESULT_PENDING = 3

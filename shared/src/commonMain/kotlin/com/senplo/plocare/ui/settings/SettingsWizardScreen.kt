@@ -163,6 +163,8 @@ internal fun SettingsWizard(
     val scope = rememberCoroutineScope()
     var task by remember { mutableStateOf<SensorTask?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
+    val identifier = remember(setup) { SensorIdentifier(setup) }
+    var identifyJob by remember { mutableStateOf<Job?>(null) }
 
     /** Saves the purifier and gets a claim before the sensor is touched, so a server problem shows up first. */
     suspend fun PurifierSetup.claim(): CreateClaimResponse {
@@ -206,6 +208,9 @@ internal fun SettingsWizard(
                 return@request
             }
             task = SensorTask.Working(request)
+            // A sensor that does not answer `센서 찾기` must not hold up the setup.
+            identifyJob?.cancel()
+            identifier.reset()
             job = scope.launch {
                 task = try {
                     val accepted = when (request) {
@@ -246,6 +251,18 @@ internal fun SettingsWizard(
                     SensorTask.Failed(request, e.sensorFailureMessage())
                 }
             }
+        }
+    }
+
+    fun identify() {
+        val label = draft.sensorLabel() ?: return
+        if (identifyJob?.isActive == true) return
+        bluetooth.request { granted ->
+            if (!granted) {
+                identifier.fail(BLE_PERMISSION_MESSAGE)
+                return@request
+            }
+            identifyJob = scope.launch { identifier.blink(label) }
         }
     }
 
@@ -403,7 +420,10 @@ internal fun SettingsWizard(
                                 if (stepTask.found) SensorFoundBox(name, badge = "연결중") else SensorWorkingBox("센서 ${name}를 찾고 있어요")
                             }
                             stepTask is SensorTask.Failed -> SensorFailedBox(stepTask.message) { retry(stepTask) }
-                            else -> draft.sensorCode?.let { SensorFoundBox(it, badge = "연결됨") }
+                            else -> draft.sensorCode?.let {
+                                SensorFoundBox(it, badge = "연결됨")
+                                IdentifyRow(identifier.state, onIdentify = ::identify)
+                            }
                         }
                         FallbackRow(title = "코드가 안보이나요?", action = "주변 센서 목록에서 고르기", onClick = { nearbySheetOpen = true })
                     }
@@ -864,6 +884,16 @@ private fun SensorFoundBox(sensorCode: String, badge: String) {
                 .padding(horizontal = 6.dp),
         )
     }
+}
+
+/** In-house row (no Figma frame): tells the connected sensor from others nearby by its blinking LED. */
+@Composable
+private fun IdentifyRow(state: IdentifyState, onIdentify: () -> Unit) = when (state) {
+    IdentifyState.Idle ->
+        FallbackRow(title = "센서 찾기", action = "센서 불빛을 ${IDENTIFY_BLINK_SECONDS}초 동안 깜빡이기", onClick = onIdentify)
+    IdentifyState.Sending -> SensorWorkingBox("센서에 신호를 보내고 있어요")
+    IdentifyState.Blinking -> SensorWorkingBox("센서 불빛이 깜빡이고 있어요")
+    is IdentifyState.Failed -> SensorFailedBox(state.message, onRetry = onIdentify)
 }
 
 // BLE progress and result boxes have no Figma frame; they reuse the StatusBox style.

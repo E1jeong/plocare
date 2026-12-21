@@ -59,6 +59,9 @@ class SensorSetupSession(
         close()
     }
 
+    /** Blinks the status LED, so that the user sees which sensor is connected. */
+    suspend fun identify(label: SensorLabel, seconds: Int) = withClient(label) { it.identify(seconds) }
+
     suspend fun usage(label: SensorLabel): SensorUsage = withClient(label) { it.usage() }
 
     suspend fun beginCalibration(label: SensorLabel) = withClient(label) { it.beginCalibration() }

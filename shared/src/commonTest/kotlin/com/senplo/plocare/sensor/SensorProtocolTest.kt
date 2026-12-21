@@ -82,6 +82,14 @@ class SensorProtocolTest {
     }
 
     @Test
+    fun identifyFrameCarriesTheSeconds() {
+        val frame = commandFrame(seq = 9, opcode = SensorProtocol.OP_IDENTIFY, issuedAt = 0, payload = byteArrayOf(10))
+        assertContentEquals(hex("5a0109003200010000000000"), frame.copyOfRange(0, 12))
+        assertEquals(10, frame[SensorProtocol.HEADER_SIZE].toInt())
+        assertEquals(SensorProtocol.HEADER_SIZE + 1, frame.size)
+    }
+
+    @Test
     fun protobufRoundTrip() {
         val bytes = ProtoWriter()
             .varint(2, 1)
