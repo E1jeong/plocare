@@ -54,14 +54,14 @@ class WorkInformationFormTest {
         )
         assertEquals(listOf("3단 RO 멤브레인", "4단 포스트 실버 항균"), preview.unchangedLabels)
         assertEquals(device.totalCumulativeL, preview.totalCumulativeL)
-        assertEquals("4,820 L", formatCumulativeL(device.totalCumulativeL))
+        assertEquals("4,820L", formatCumulativeL(device.totalCumulativeL))
     }
 
     @Test
     fun confirmationCopyDoesNotClaimBackendSave() {
         val detail = workConfirmationDetail()
         assertTrue(detail.contains("선택한 필터의 기준점만"))
-        assertTrue(detail.contains("서버에는 저장되지 않습니다"))
+        assertTrue(detail.contains("서버에는 저장되지 않아요"))
         assertFalse(detail.contains("서버에 저장되었습니다"))
     }
 

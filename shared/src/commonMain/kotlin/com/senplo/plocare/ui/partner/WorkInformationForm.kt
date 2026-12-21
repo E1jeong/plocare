@@ -55,7 +55,7 @@ internal fun formatCumulativeL(value: Double): String {
     val sign = if (amount < 0) "-" else ""
     val digits = kotlin.math.abs(amount).toString()
     val grouped = digits.reversed().chunked(3).joinToString(",").reversed()
-    return "$sign$grouped L"
+    return "$sign${grouped}L"
 }
 
 internal fun partnerFilterLabel(snapshot: DashboardSnapshot, filter: FilterSnapshot): String = when {
@@ -67,4 +67,4 @@ internal fun partnerFilterLabel(snapshot: DashboardSnapshot, filter: FilterSnaps
 }
 
 internal fun workConfirmationDetail(): String =
-    "선택한 필터의 기준점만 이 기기에서 갱신합니다. 총 누적 통수량과 다른 필터는 그대로입니다. 서버에는 저장되지 않습니다."
+    "선택한 필터의 기준점만 이 기기에서 갱신해요. 총 누적 통수량과 다른 필터는 그대로예요. 서버에는 저장되지 않아요."

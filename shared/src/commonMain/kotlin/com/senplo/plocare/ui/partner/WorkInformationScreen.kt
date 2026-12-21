@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -47,8 +48,9 @@ import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlin.math.roundToInt
 
 /**
- * Work record under 17 고객 현장 (no Figma frame; built from the design system, 2026-11-19 decision): the
- * purifier's replacement log in the Water Report history style, then the completion form.
+ * Work record under 17 고객 현장 (in-house drafts 550:2413 and 550:2490): the purifier's replacement log in the
+ * Water Report history style, then the completion form or its confirmation. The drafts' service copy is kept only
+ * where it does not claim a server save, because Partner has no server yet.
  */
 @Composable
 internal fun WorkInformationScreen(
@@ -94,7 +96,7 @@ internal fun WorkInformationScreen(
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Text(
-                text = visit?.let { listOf(visitTitle(it.maskedName, it.customerId), device?.nickname ?: it.deviceId).joinToString(" • ") }
+                text = visit?.let { listOf(it.maskedName, device?.nickname ?: it.deviceId).joinToString(" • ") }
                     ?: "고객을 찾을 수 없습니다",
                 style = typography.labelMidMedium,
                 color = colors.Black50Muted,
@@ -135,7 +137,7 @@ internal fun WorkInformationScreen(
                     val preview = baselineSafetyPreview(device, selectedFilterIds)
                     WorkCard {
                         PartnerSectionHeading("교체 완료 확인")
-                        Text(visitTitle(visit.maskedName, visit.customerId), style = typography.labelMidMedium, color = colors.Primary)
+                        Text("${visit.maskedName} 고객", style = typography.labelMidMedium, color = colors.Primary)
                         WorkBody(device.nickname)
                         WorkLabel("기준점 갱신")
                         preview.updated.forEach { (label, liters) ->
@@ -146,7 +148,11 @@ internal fun WorkInformationScreen(
                             WorkBody(preview.unchangedLabels.joinToString(" • ") + " 기준점 유지")
                         }
                         WorkBody("총 누적 통수량 ${formatCumulativeL(preview.totalCumulativeL)} 유지")
-                        Text(workConfirmationDetail(), style = typography.bodySmall, color = colors.Black50Muted)
+                        Text(
+                            workConfirmationDetail(),
+                            style = typography.gnbLabel.copy(fontWeight = FontWeight.Normal),
+                            color = colors.Black50Muted,
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PloCareButton(
                                 text = "취소",
@@ -166,7 +172,7 @@ internal fun WorkInformationScreen(
                 else -> {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         PartnerSectionHeading("교체한 필터")
-                        Text("방문 대상 필터가 미리 선택되어 있습니다.", style = typography.labelMidMedium, color = colors.Black50Muted)
+                        Text("방문 대상 필터가 미리 선택되어 있어요", style = typography.labelMidMedium, color = colors.Black50Muted)
                         snapshot.filters.forEach { filter ->
                             FilterChoiceRow(
                                 filter = filter,
@@ -216,6 +222,7 @@ internal fun WorkInformationScreen(
                             placeholder = "수압, 배관, 싱크대 상태 등",
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = false,
+                            minHeightDp = 48,
                         )
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
