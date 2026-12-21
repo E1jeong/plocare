@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.russhwolf.settings.MapSettings
 import com.senplo.plocare.auth.GoogleUser
 import com.senplo.plocare.auth.SessionStore
+import com.senplo.plocare.domain.filter.FiltrationType
 import com.senplo.plocare.domain.filter.FilterType
 import com.senplo.plocare.domain.filter.ManagementType
 import com.senplo.plocare.domain.filter.ReplacementSource
@@ -304,7 +305,7 @@ class PloCareApiTest {
     fun catalogIsReadOnceAndCanBeRetried() = runTest {
         val server = FakeServer()
         val model = """[{"id":"m1","maker_group":"major","maker_name":"코웨이","model_name":"아이콘","model_code":"CP-7220N",
-            "variant_codes":["CHP-7220N"],"filtration_type":null,"presets":[{"management_type":null,"filters":[
+            "variant_codes":["CHP-7220N"],"filtration_type":"tank","presets":[{"management_type":null,"filters":[
             {"stage":1,"name":"나노트랩","filter_type":"membrane","cycle_months":null,"rated_capacity_ml":null}]}]}]"""
         server.on("GET /v1/catalog/models", Answer(503), Answer(200, model))
         val catalog = ModelCatalogStore(PurifierServer(server.api)::catalog)
@@ -315,6 +316,7 @@ class PloCareApiTest {
         assertEquals(2, server.calls.size)
         val entry = assertIs<ModelCatalogStore.State.Ready>(catalog.state.value).models.single()
         assertEquals(listOf("CHP-7220N"), entry.variantCodes)
+        assertEquals(FiltrationType.TANK, entry.filtrationType)
         assertEquals(emptyList(), entry.managementTypes)
         assertNull(entry.filtersFor(ManagementType.SELF).single().cycleMonths)
     }

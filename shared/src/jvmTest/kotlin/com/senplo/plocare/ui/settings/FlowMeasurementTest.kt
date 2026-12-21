@@ -32,8 +32,8 @@ class FlowMeasurementTest {
 
     private fun session(sensor: FakeSensor) = SensorSetupSession { _, onFound -> onFound(); sensor }
 
-    private fun test(sensor: FakeSensor, sensors: List<PurifierSensor> = registered) =
-        FlowTestController(session(sensor), sensors, duration = 250.milliseconds, pollInterval = 20.milliseconds)
+    private fun test(sensor: FakeSensor, sensors: List<PurifierSensor> = registered, showsAmount: Boolean = true) =
+        FlowTestController(session(sensor), sensors, showsAmount, duration = 250.milliseconds, pollInterval = 20.milliseconds)
 
     @Test
     fun resultIsTheDifferenceOfTheTwoReadings() {
@@ -44,6 +44,23 @@ class FlowMeasurementTest {
         // A rate that arrived during the test would count only a part of the water.
         assertEquals(FlowTestResult.Uncalibrated(30_000), flowTestResult(usage(0, 0, hasKv = false), usage(30_000, 100)))
         assertEquals(FlowTestResult.SensorRestarted, flowTestResult(start, usage(10, 0)))
+    }
+
+    @Test
+    fun tankTestTellsOnlyWhetherWaterWasDetected(): Unit = runBlocking {
+        val start = usage(1_000_000, 25_000)
+        assertEquals(FlowTestResult.WaterDetected, flowTestResult(start, usage(1_048_000, 26_200), showsAmount = false))
+        assertEquals(
+            FlowTestResult.WaterDetected,
+            flowTestResult(usage(0, 0, hasKv = false), usage(30_000, 0, hasKv = false), showsAmount = false),
+        )
+        assertEquals(FlowTestResult.NoWater, flowTestResult(start, start, showsAmount = false))
+        assertEquals(FlowTestResult.SensorRestarted, flowTestResult(start, usage(10, 0), showsAmount = false))
+
+        val test = test(FakeSensor("abcd1234", usages = listOf(usage(0, 0), usage(0, 0), usage(60_000, 1_500, flowing = true))), showsAmount = false)
+        test.connect(label)
+        test.run()
+        assertEquals(FlowTestResult.WaterDetected, assertIs<FlowTestState.Done>(test.state).result)
     }
 
     @Test

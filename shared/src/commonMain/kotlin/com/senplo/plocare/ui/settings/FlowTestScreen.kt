@@ -61,7 +61,8 @@ import kotlinx.coroutines.launch
 /**
  * 1-minute flow test (drafts 535:1952, 535:1999, 535:2048; user decision 2026-12-04), opened from the wizard
  * `테스트` pill. The sensor reports its totals at the start and at the end; during the test the screen shows only
- * whether water is detected. With a registered sensor the screen also offers the flow calibration.
+ * whether water is detected. With a registered sensor the screen also offers the flow calibration, except for a tank
+ * purifier, whose test never shows liters.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -71,6 +72,8 @@ internal fun FlowTestScreen(
     onBack: () -> Unit,
     /** Registered sensors of the purifier; empty without a server. */
     sensors: List<PurifierSensor> = emptyList(),
+    /** False for a tank purifier: the test then tells only whether water is detected, and no calibration starts. */
+    showsAmount: Boolean = true,
     /** Sends a calibration of the sensor with this server ID and returns the flow rate in mL/min. */
     onCalibrate: (suspend (sensorId: String, SensorCalibration) -> Int)? = null,
 ) {
@@ -78,7 +81,7 @@ internal fun FlowTestScreen(
     val typography = PloCareTheme.typography
     val setup = remember { SensorSetupSession() }
     DisposableEffect(setup) { onDispose { setup.release() } }
-    val test = remember { FlowTestController(setup, sensors) }
+    val test = remember { FlowTestController(setup, sensors, showsAmount) }
     val bluetooth = rememberBluetoothPermission()
     val scope = rememberCoroutineScope()
     var job by remember { mutableStateOf<Job?>(null) }
@@ -158,14 +161,19 @@ internal fun FlowTestScreen(
                         }
                     }
                 }
-                else -> TestProgressCard(state)
+                else -> TestProgressCard(state, showsAmount)
             }
 
             val sensorId = test.label?.let { label -> sensors.find { it.hasName(label.name) } }?.id
-            if (sensorId != null && onCalibrate != null && (state == FlowTestState.Ready || state is FlowTestState.Done)) {
-                FallbackRow(title = "실제 양과 다른가요?", action = "물을 받아서 유량 보정하기", onClick = {
-                    calibration = FlowCalibrationController(setup, test.label!!, submit = { onCalibrate(sensorId, it) })
-                })
+            if (sensorId != null && onCalibrate != null) {
+                when (calibrationOffer(state, isRegisteredSensor = true, showsAmount)) {
+                    CalibrationOffer.HIDDEN -> Unit
+                    CalibrationOffer.BLOCKED -> TestCard { NoticeText(TANK_CALIBRATION_MESSAGE) }
+                    CalibrationOffer.AVAILABLE ->
+                        FallbackRow(title = "실제 양과 다른가요?", action = "물을 받아서 유량 보정하기", onClick = {
+                            calibration = FlowCalibrationController(setup, test.label!!, submit = { onCalibrate(sensorId, it) })
+                        })
+                }
             }
         }
 
@@ -232,7 +240,7 @@ private fun SensorPickerCard(sensors: List<PurifierSensor>, onLabel: (SensorLabe
 }
 
 @Composable
-private fun TestProgressCard(state: FlowTestState) {
+private fun TestProgressCard(state: FlowTestState, showsAmount: Boolean) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     val elapsed = when (state) {
@@ -270,24 +278,22 @@ private fun TestProgressCard(state: FlowTestState) {
                 color = if (state.waterFlowing == true) colors.Primary else colors.Black50Muted,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
-            is FlowTestState.Done -> ResultContent(state.result)
+            is FlowTestState.Done -> ResultContent(state.result, showsAmount)
+            FlowTestState.Ready -> if (!showsAmount) NoticeText(TANK_TEST_MESSAGE)
             else -> Unit
         }
     }
 }
 
 @Composable
-private fun ResultContent(result: FlowTestResult) = when (result) {
-    is FlowTestResult.Measured -> Row(modifier = Modifier.fillMaxWidth()) {
-        Stat(label = "흐른 양", value = "${formatOneDecimal(result.liters)} L", modifier = Modifier.weight(1f))
-        Stat(label = "평균 유량", value = "${formatOneDecimal(result.litersPerMinute)} L/분", modifier = Modifier.weight(1f))
+private fun ResultContent(result: FlowTestResult, showsAmount: Boolean) {
+    if (result is FlowTestResult.Measured) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Stat(label = "흐른 양", value = "${formatOneDecimal(result.liters)} L", modifier = Modifier.weight(1f))
+            Stat(label = "평균 유량", value = "${formatOneDecimal(result.litersPerMinute)} L/분", modifier = Modifier.weight(1f))
+        }
     }
-    is FlowTestResult.Uncalibrated ->
-        NoticeText("물이 ${(result.waterMillis + 500) / 1_000}초 동안 감지됐어요. 유량 보정을 하기 전이라 양은 아직 계산할 수 없어요.")
-    FlowTestResult.NoWater ->
-        NoticeText("물이 감지되지 않았어요. 물을 틀었는지, 센서가 관에 붙어 있는지 확인하고 다시 테스트해 주세요.")
-    FlowTestResult.SensorRestarted ->
-        NoticeText("테스트 중에 센서가 다시 시작해서 계산할 수 없어요. 다시 테스트해 주세요.")
+    flowTestNotice(result, showsAmount)?.let { NoticeText(it) }
 }
 
 @Composable

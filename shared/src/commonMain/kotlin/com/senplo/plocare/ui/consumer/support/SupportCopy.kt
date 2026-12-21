@@ -76,7 +76,8 @@ internal val faqs: List<FaqItem> = listOf(
     ),
     FaqItem(
         "flow-differs", FaqCategory.SENSOR_APP, "실제로 쓴 물의 양과 달라요",
-        "정수기 설정의 테스트에서 유량 보정을 해 주세요. 계량컵이나 생수병에 받은 양을 입력하면 그 뒤의 사용량을 더 정확하게 계산해요.",
+        "정수기 설정의 테스트에서 유량 보정을 해 주세요. 계량컵이나 생수병에 받은 양을 입력하면 그 뒤의 사용량을 더 정확하게 계산해요. " +
+            "탱크형 정수기는 탱크에 물이 찰 때 재기 때문에 보정할 수 없어요.",
     ),
     FaqItem(
         "schedule", FaqCategory.FILTER, "교체 예정일은 어떻게 계산되나요?",

@@ -82,6 +82,7 @@ data class CatalogModelResponse(
     @SerialName("model_name") val modelName: String,
     @SerialName("model_code") val modelCode: String,
     @SerialName("variant_codes") val variantCodes: List<String>,
+    @SerialName("filtration_type") val filtrationType: ApiFiltrationType,
     val presets: List<CatalogPresetResponse>,
 )
 

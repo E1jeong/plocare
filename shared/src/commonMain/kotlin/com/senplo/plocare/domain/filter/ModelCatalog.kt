@@ -21,6 +21,7 @@ data class PurifierModelCatalogEntry(
     val modelCode: String,
     val variantCodes: List<String>,
     val presets: List<ModelPreset>,
+    val filtrationType: FiltrationType = FiltrationType.DIRECT,
 ) {
     /** Management types with their own filter schedule; empty when one schedule covers every type. */
     val managementTypes: List<ManagementType> get() = presets.mapNotNull { it.managementType }

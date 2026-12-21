@@ -49,7 +49,7 @@ fun PurifierResponse.toDevice(usage: PurifierUsageResponse, replacements: List<R
         filters = filters.map { it.toCartridge() },
         replacementHistory = replacements.map { it.toRecord() },
         modelCode = modelCode.orEmpty(),
-        filtrationType = if (filtrationType == ApiFiltrationType.TANK) FiltrationType.TANK else FiltrationType.DIRECT,
+        filtrationType = filtrationType?.toDomain() ?: FiltrationType.DIRECT,
         managementType = managementType.toDomain(),
         prvPressureKgf = prvPressureCkgfCm2?.let { it / 100.0 },
         sensors = devices.map { PurifierSensor(it.id, it.mac) },
@@ -100,7 +100,10 @@ fun CatalogModelResponse.toDomain() = PurifierModelCatalogEntry(
             },
         )
     },
+    filtrationType = filtrationType.toDomain(),
 )
+
+fun ApiFiltrationType.toDomain(): FiltrationType = FiltrationType.valueOf(name)
 
 fun ApiManagementType.toDomain(): ManagementType = ManagementType.valueOf(name)
 

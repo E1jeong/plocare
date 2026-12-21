@@ -17,6 +17,7 @@ import com.senplo.plocare.ui.login.LoginScreen
 import com.senplo.plocare.ui.login.PartnerSignupScreen
 import com.senplo.plocare.ui.settings.CompletedSettingsStore
 import com.senplo.plocare.ui.settings.FlowTestScreen
+import com.senplo.plocare.ui.settings.flowTestShowsAmount
 import com.senplo.plocare.ui.settings.SettingsWizardScreen
 import com.senplo.plocare.ui.settings.settingsKey
 import com.senplo.plocare.ui.splash.SplashScreen
@@ -154,12 +155,15 @@ fun PloCareNavHost(
             } else {
                 null
             }
+            val device = session?.repository?.device(route.purifierId)
+            val draft = CompletedSettingsStore.get(route.settingsKey)
             PloCareTheme(audience = audience) {
                 FlowTestScreen(
                     deviceTitle = route.deviceTitle,
-                    draft = CompletedSettingsStore.get(route.settingsKey),
+                    draft = draft,
                     onBack = { navController.popBackStack() },
-                    sensors = session?.repository?.device(route.purifierId)?.sensors.orEmpty(),
+                    sensors = device?.sensors.orEmpty(),
+                    showsAmount = flowTestShowsAmount(device, draft),
                     onCalibrate = api?.let { server ->
                         { sensorId, measured -> server.calibrate(sensorId, measured.toRequest()).kvMlMin }
                     },

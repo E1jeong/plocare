@@ -32,18 +32,23 @@ internal sealed interface FlowTestResult {
     /** The sensor saw water but has no flow rate yet, so it cannot tell the amount. */
     data class Uncalibrated(val waterMillis: Long) : FlowTestResult
 
+    /** The sensor of a tank purifier saw water; the amount is not the user's draw, so it is not told. */
+    data object WaterDetected : FlowTestResult
+
     data object NoWater : FlowTestResult
 
     /** The totals went back: the sensor restarted during the test. */
     data object SensorRestarted : FlowTestResult
 }
 
-internal fun flowTestResult(start: SensorUsage, end: SensorUsage): FlowTestResult {
+/** Without [showsAmount] the result only tells whether water was detected ([flowTestShowsAmount]). */
+internal fun flowTestResult(start: SensorUsage, end: SensorUsage, showsAmount: Boolean = true): FlowTestResult {
     val waterMillis = end.onMillisTotal - start.onMillisTotal
     val volumeMl = end.volumeMlTotal - start.volumeMlTotal
     return when {
         waterMillis < 0 || volumeMl < 0 -> FlowTestResult.SensorRestarted
         waterMillis == 0L -> FlowTestResult.NoWater
+        !showsAmount -> FlowTestResult.WaterDetected
         !start.hasFlowRate || !end.hasFlowRate -> FlowTestResult.Uncalibrated(waterMillis)
         else -> FlowTestResult.Measured(volumeMl / 1_000.0, volumeMl * 60.0 / waterMillis)
     }
@@ -74,6 +79,7 @@ internal sealed interface FlowTestState {
 internal class FlowTestController(
     private val setup: SensorSetupSession,
     private val sensors: List<PurifierSensor> = emptyList(),
+    private val showsAmount: Boolean = true,
     private val duration: Duration = FLOW_TEST_MILLIS.milliseconds,
     private val pollInterval: Duration = 3.seconds,
 ) {
@@ -123,7 +129,7 @@ internal class FlowTestController(
                 polling.cancelAndJoin()
             }
             state = FlowTestState.Finishing
-            state = FlowTestState.Done(flowTestResult(start, setup.usage(label)))
+            state = FlowTestState.Done(flowTestResult(start, setup.usage(label), showsAmount))
         }
     }
 
