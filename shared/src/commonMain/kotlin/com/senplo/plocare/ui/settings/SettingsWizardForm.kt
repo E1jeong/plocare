@@ -380,7 +380,10 @@ internal fun SettingsDraft.accept(request: SensorRequest): SettingsDraft = when 
     }
     is SensorRequest.Model -> copy(
         scannedModelCode = request.code.takeIf { request.scanned },
-        model = request.choice,
+        // The catalog can arrive while the sensor stores the model of a registered purifier.
+        model = plannedModel?.choice?.takeIf {
+            fixedModelCode != null && request.choice.catalog == null && it.modelCode == request.choice.modelCode
+        } ?: request.choice,
         // An answer the wizard gave itself belongs to the earlier model.
         management = management.takeIf { !serverSetup || fixedModelCode != null || asksManagement() },
     ).settleManagement()

@@ -62,7 +62,6 @@ import com.senplo.plocare.sensor.SensorSetupSession
 import com.senplo.plocare.sensor.isValidModelCode
 import com.senplo.plocare.sensor.rememberBluetoothPermission
 import com.senplo.plocare.domain.filter.PurifierDevice
-import com.senplo.plocare.domain.filter.PurifierModelCatalogEntry
 import com.senplo.plocare.navigation.NEW_PURIFIER_ID
 import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.CreateClaimResponse
@@ -81,12 +80,15 @@ import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
 import plocare.shared.generated.resources.ic_check_thin
 import plocare.shared.generated.resources.ic_chevron_down
 import plocare.shared.generated.resources.ic_chevron_forward
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Figma 4-step purifier settings (79:2246, 79:3086, 79:3305 / 94:4155, 94:4460). Steps 2–4 send the
@@ -132,14 +134,23 @@ internal val Route.DeviceSettings.settingsKey: String
     get() = "$audience/$customerId/$deviceId"
 
 
-/** Starts with [initial] and adds the [purifier] and the catalog [models] when they arrive. */
+/** Reads what step 1 waits for again: the purifier and, when it is missing, the catalog. */
+internal suspend fun retrySetupData(refreshPurifier: suspend () -> Unit, catalog: ModelCatalogStore?) = coroutineScope {
+    launch { catalog?.load() }
+    refreshPurifier()
+}
+
+/** Starts with [initial] and adds the [purifier] and the models of the [catalog] when they arrive. */
 @Composable
 internal fun rememberSettingsDraft(
     initial: SettingsDraft,
     purifier: PurifierDevice?,
-    models: List<PurifierModelCatalogEntry>?,
+    catalog: ModelCatalogStore?,
+    retryAfter: Duration = 5.seconds,
 ): MutableState<SettingsDraft> {
     val draft = remember { mutableStateOf(initial) }
+    val models = (catalog?.state?.collectAsState()?.value as? ModelCatalogStore.State.Ready)?.models
+    if (catalog != null) LaunchedEffect(catalog) { catalog.loadUntilReady(retryAfter) }
     LaunchedEffect(purifier, models) {
         if (purifier != null) draft.value = draft.value.withPurifier(purifier)
         if (models != null) draft.value = draft.value.withCatalog(models)
@@ -167,7 +178,8 @@ internal fun SettingsWizard(
 ) {
     val catalogState = catalog?.state?.collectAsState()?.value
     val models = (catalogState as? ModelCatalogStore.State.Ready)?.models
-    var draft by rememberSettingsDraft(initialDraft, purifier, models)
+    var draft by rememberSettingsDraft(initialDraft, purifier, catalog)
+    var retryingPurifier by remember { mutableStateOf(false) }
     val awaitsPurifier = draft.awaitsPurifier(context.deviceId, purifier, purifierLoad)
     var manualModelOpen by rememberSaveable { mutableStateOf(initialManualModelOpen) }
     var pickedModelId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -176,7 +188,6 @@ internal fun SettingsWizard(
     var directCode by rememberSaveable { mutableStateOf("") }
     var directCycles by remember { mutableStateOf(emptyMap<FilterType, Int?>()) }
     var unknownModelCode by remember { mutableStateOf<String?>(null) }
-    if (catalog != null) LaunchedEffect(catalog) { catalog.load() }
     var scanGuideOpen by rememberSaveable { mutableStateOf(initialScanGuideOpen) }
     var pressureSheetOpen by rememberSaveable { mutableStateOf(false) }
     var managementSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -430,8 +441,20 @@ internal fun SettingsWizard(
                     manualModelOpen -> ManualModelContent()
                     draft.step == SettingsStep.PURIFIER -> PurifierStepContent(
                         draft = draft,
-                        loading = purifierLoad.takeIf { awaitsPurifier },
-                        onRetry = { scope.launch { onRetryPurifier() } },
+                        loading = when {
+                            !awaitsPurifier -> null
+                            retryingPurifier -> DeviceLoadState.Loading
+                            else -> purifierLoad
+                        },
+                        onRetry = {
+                            if (!retryingPurifier) {
+                                retryingPurifier = true
+                                scope.launch {
+                                    retrySetupData(onRetryPurifier, catalog)
+                                    retryingPurifier = false
+                                }
+                            }
+                        },
                         onPressureClick = { pressureSheetOpen = true },
                         onManagementClick = { managementSheetOpen = true },
                         onLastReplacementClick = { lastReplacementSheetOpen = true },

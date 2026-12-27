@@ -55,11 +55,14 @@ import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import plocare.shared.generated.resources.Res
 import plocare.shared.generated.resources.ic_check_thin
 import plocare.shared.generated.resources.ic_chevron_forward
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /** The server's model catalog, read once and kept while the app runs. */
 @Stable
@@ -78,10 +81,24 @@ class ModelCatalogStore(private val read: suspend () -> List<PurifierModelCatalo
     suspend fun load() {
         if (_state.value is State.Ready) return
         _state.value = State.Loading
-        _state.value = try {
-            State.Ready(read())
+        readOnce()
+    }
+
+    /** Reads again after a failure until the catalog is there; the failure stays visible meanwhile. */
+    suspend fun loadUntilReady(retryAfter: Duration = 5.seconds) {
+        load()
+        while (_state.value !is State.Ready) {
+            delay(retryAfter)
+            if (_state.value !is State.Ready) readOnce()
+        }
+    }
+
+    private suspend fun readOnce() {
+        try {
+            _state.value = State.Ready(read())
         } catch (e: ApiException) {
-            State.Failed(e.serverFailureMessage())
+            // Another read can have succeeded meanwhile.
+            if (_state.value !is State.Ready) _state.value = State.Failed(e.serverFailureMessage())
         }
     }
 }

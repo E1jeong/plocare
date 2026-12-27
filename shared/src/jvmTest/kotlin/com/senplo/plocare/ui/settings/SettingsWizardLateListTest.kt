@@ -23,6 +23,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 
 /** Android restored the wizard without the main screen, so the purifier list arrives while the wizard is open. */
@@ -39,19 +41,19 @@ class SettingsWizardLateListTest {
             on("PATCH /v1/purifiers/p1", Answer(200, PURIFIERS.trim('[', ']')))
         }
         val session = ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api))
+        val catalog = session.catalog!!
         val setup = PurifierSetup(server.api)
         lateinit var state: MutableState<SettingsDraft>
         var awaits = true
         private val host = ComposeHost(scope)
 
-        /** The catalog is there first, which is the harder order. */
-        suspend fun restore() {
-            session.catalog!!.load()
+        /** The catalog is there first unless [catalogLoaded] is false. */
+        suspend fun restore(catalogLoaded: Boolean = true, retryAfter: Duration = 20.milliseconds) {
+            if (catalogLoaded) catalog.load()
             server.gate = listArrives
             host.setContent {
-                val models = (session.catalog.state.collectAsState().value as ModelCatalogStore.State.Ready).models
-                val device = session.loadedDevice(deviceId, retryAfter = 20.milliseconds)
-                state = rememberSettingsDraft(serverSettingsDraft(device), device, models)
+                val device = session.loadedDevice(deviceId, retryAfter)
+                state = rememberSettingsDraft(serverSettingsDraft(device), device, catalog, retryAfter)
                 awaits = state.value.awaitsPurifier(deviceId, device, session.loadState.collectAsState().value)
             }
             until { ::state.isInitialized }
@@ -63,13 +65,30 @@ class SettingsWizardLateListTest {
             delay(50)
         }
 
+        suspend fun failBoth() {
+            server.offline = true
+            listArrives.complete()
+            until { session.loadState.value is DeviceLoadState.Failed && catalog.state.value is ModelCatalogStore.State.Failed }
+            server.offline = false
+        }
+
+        suspend fun savedBody(draft: SettingsDraft): String {
+            setup.save("p1", assertNotNull(draft.setupInput("주방")))
+            return server.bodies["PATCH /v1/purifiers/p1"].orEmpty()
+        }
+
         fun close() = host.close()
     }
 
-    private fun withFixture(deviceId: String = "p1", block: suspend CoroutineScope.(Fixture) -> Unit): Unit = runBlocking {
+    private fun withFixture(
+        deviceId: String = "p1",
+        catalogLoaded: Boolean = true,
+        retryAfter: Duration = 20.milliseconds,
+        block: suspend CoroutineScope.(Fixture) -> Unit,
+    ): Unit = runBlocking {
         val fixture = Fixture(this, deviceId)
         try {
-            fixture.restore()
+            fixture.restore(catalogLoaded, retryAfter)
             block(fixture)
         } finally {
             fixture.close()
@@ -93,7 +112,7 @@ class SettingsWizardLateListTest {
     @Test
     fun anotherModelIsRefusedAfterTheLateList() = withFixture { fixture ->
         fixture.receiveList()
-        val models = (fixture.session.catalog!!.state.value as ModelCatalogStore.State.Ready).models
+        val models = (fixture.catalog.state.value as ModelCatalogStore.State.Ready).models
         val other = manualModelRequest(catalogModelChoice(models.single { it.modelCode == "B-2" }))
         assertTrue(fixture.state.value.isOtherModel(other))
     }
@@ -101,14 +120,12 @@ class SettingsWizardLateListTest {
     @Test
     fun changedManagementTypeSendsTheNewCyclesAfterTheLateList() = withFixture { fixture ->
         fixture.receiveList()
-        val models = (fixture.session.catalog!!.state.value as ModelCatalogStore.State.Ready).models
         // What the wizard does up to step 4: sensor, model, management type.
         val draft = fixture.state.value.accept(connect)
-            .accept(manualModelRequest(catalogModelChoice(models.single { it.modelCode == "A-1" })))
+            .accept(assertNotNull(fixture.state.value.plannedModel))
             .copy(management = ManagementType.VISIT_4M)
-        fixture.setup.save("p1", assertNotNull(draft.setupInput("주방")))
-        val body = fixture.server.bodies["PATCH /v1/purifiers/p1"].orEmpty()
-        assertTrue(""""filters":[{"id":"f1","cycle_months":4}]""" in body, body)
+        val body = fixture.savedBody(draft)
+        assertTrue(NEW_CYCLES in body, body)
         assertFalse("POST /v1/purifiers" in fixture.server.calls)
     }
 
@@ -140,8 +157,50 @@ class SettingsWizardLateListTest {
     }
 
     @Test
-    fun aNewOrRemovedPurifierDoesNotWait() {
-        withFixture(NEW_PURIFIER_ID) { fixture -> assertFalse(fixture.awaits) }
+    fun catalogIsReadAgainAfterAnOfflineRestore() = withFixture(catalogLoaded = false) { fixture ->
+        fixture.failBoth()
+        until { fixture.state.value.knownModel?.catalog != null }
+        assertEquals("p1", fixture.state.value.purifier?.id)
+    }
+
+    @Test
+    fun manualRetryReadsThePurifierAndTheCatalog() = withFixture(catalogLoaded = false, retryAfter = 1.hours) { fixture ->
+        fixture.failBoth()
+        retrySetupData(fixture.session::refresh, fixture.catalog)
+        until { fixture.state.value.knownModel?.catalog != null }
+        assertEquals("p1", fixture.state.value.purifier?.id)
+    }
+
+    @Test
+    fun acceptedModelGetsItsCatalogEntryInEitherOrder() {
+        for (acceptedFirst in listOf(true, false)) withFixture(catalogLoaded = false, retryAfter = 1.hours) { fixture ->
+            fixture.server.on("GET /v1/catalog/models", Answer(503), Answer(200, CATALOG))
+            fixture.receiveList()
+            fixture.state.value = fixture.state.value.accept(connect)
+            // The wizard sends this request before the catalog is there.
+            val sent = assertNotNull(fixture.state.value.plannedModel)
+            assertNull(sent.choice.catalog)
+
+            if (acceptedFirst) fixture.state.value = fixture.state.value.accept(sent)
+            fixture.catalog.load()
+            until { fixture.state.value.plannedModel?.choice?.catalog != null }
+            if (!acceptedFirst) fixture.state.value = fixture.state.value.accept(sent)
+
+            val body = fixture.savedBody(fixture.state.value.copy(management = ManagementType.VISIT_4M))
+            assertTrue(NEW_CYCLES in body, "acceptedFirst=$acceptedFirst $body")
+        }
+    }
+
+    @Test
+    fun aNewPurifierReadsNoList() = withFixture(NEW_PURIFIER_ID) { fixture ->
+        fixture.listArrives.complete()
+        delay(100)
+        assertFalse(fixture.awaits)
+        assertFalse("GET /v1/purifiers" in fixture.server.calls)
+    }
+
+    @Test
+    fun aRemovedPurifierDoesNotWait() {
         withFixture("removed") { fixture ->
             fixture.receiveList()
             assertFalse(fixture.awaits)
@@ -149,6 +208,8 @@ class SettingsWizardLateListTest {
         }
     }
 }
+
+private const val NEW_CYCLES = """"filters":[{"id":"f1","cycle_months":4}]"""
 
 private const val PURIFIERS = """[{"id":"p1","nickname":"주방","model_code":"A-1","catalog_model_id":"a",
  "filtration_type":"direct","management_type":"self","prv_pressure_ckgf_cm2":200,"household_size":null,"address":null,

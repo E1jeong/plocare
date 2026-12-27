@@ -391,9 +391,11 @@ internal fun NavHostController.rememberConsumerSession(entry: NavBackStackEntry,
 /**
  * The purifier with this [id], also when the list arrives later. Android can restore a screen above the main screen
  * after it ended the app; the main screen, which reads the list, is then not shown, so this reads it until it arrives.
+ * A purifier that is not registered yet is in no list, so nothing is read for it.
  */
 @Composable
 internal fun ConsumerDeviceSession.loadedDevice(id: String, retryAfter: Duration = 5.seconds): PurifierDevice? {
+    if (id == NEW_PURIFIER_ID) return null
     LaunchedEffect(this) {
         while (loadState.value != DeviceLoadState.Ready) {
             refresh()
