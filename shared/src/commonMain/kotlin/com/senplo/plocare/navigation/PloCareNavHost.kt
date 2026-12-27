@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -13,6 +14,7 @@ import androidx.navigation.toRoute
 import com.senplo.plocare.network.PloCareApi
 import com.senplo.plocare.network.PurifierSetup
 import com.senplo.plocare.network.toRequest
+import com.senplo.plocare.ui.consumer.DeviceLoadState
 import com.senplo.plocare.ui.login.LoginScreen
 import com.senplo.plocare.ui.login.PartnerSignupScreen
 import com.senplo.plocare.ui.settings.CompletedSettingsStore
@@ -128,7 +130,9 @@ fun PloCareNavHost(
                         navController.popBackStack()
                     },
                     server = remember(session) { if (session != null && api != null) PurifierSetup(api) else null },
-                    purifier = session?.repository?.device(route.deviceId),
+                    purifier = session?.loadedDevice(route.deviceId),
+                    purifierLoad = session?.loadState?.collectAsState()?.value ?: DeviceLoadState.Ready,
+                    onRetryPurifier = { session?.refresh() },
                     catalog = session?.catalog,
                     onOpenFlowTest = { deviceTitle ->
                         navController.navigate(

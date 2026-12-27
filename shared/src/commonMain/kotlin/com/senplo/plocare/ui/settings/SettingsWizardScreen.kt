@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +62,7 @@ import com.senplo.plocare.sensor.SensorSetupSession
 import com.senplo.plocare.sensor.isValidModelCode
 import com.senplo.plocare.sensor.rememberBluetoothPermission
 import com.senplo.plocare.domain.filter.PurifierDevice
+import com.senplo.plocare.domain.filter.PurifierModelCatalogEntry
 import com.senplo.plocare.navigation.NEW_PURIFIER_ID
 import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.CreateClaimResponse
@@ -74,6 +76,7 @@ import com.senplo.plocare.ui.components.PloCareButton
 import com.senplo.plocare.ui.components.PloCareButtonSize
 import com.senplo.plocare.ui.components.PloCareChip
 import com.senplo.plocare.ui.components.PloCareWizardHeader
+import com.senplo.plocare.ui.consumer.DeviceLoadState
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
 import kotlinx.coroutines.CancellationException
@@ -101,6 +104,9 @@ fun SettingsWizardScreen(
     server: PurifierSetup? = null,
     /** The purifier being set up as the server has it; null for a new one. */
     purifier: PurifierDevice? = null,
+    /** Whether [purifier] can still arrive: Android can restore the wizard before the purifier list is loaded. */
+    purifierLoad: DeviceLoadState = DeviceLoadState.Ready,
+    onRetryPurifier: suspend () -> Unit = {},
     catalog: ModelCatalogStore? = null,
 ) {
     SettingsWizard(
@@ -110,6 +116,9 @@ fun SettingsWizardScreen(
         onOpenFlowTest = onOpenFlowTest,
         server = server,
         catalog = catalog,
+        purifier = purifier,
+        purifierLoad = purifierLoad,
+        onRetryPurifier = onRetryPurifier,
         initialDraft = if (server != null) {
             serverSettingsDraft(purifier, context.modelCode)
         } else {
@@ -123,6 +132,21 @@ internal val Route.DeviceSettings.settingsKey: String
     get() = "$audience/$customerId/$deviceId"
 
 
+/** Starts with [initial] and adds the [purifier] and the catalog [models] when they arrive. */
+@Composable
+internal fun rememberSettingsDraft(
+    initial: SettingsDraft,
+    purifier: PurifierDevice?,
+    models: List<PurifierModelCatalogEntry>?,
+): MutableState<SettingsDraft> {
+    val draft = remember { mutableStateOf(initial) }
+    LaunchedEffect(purifier, models) {
+        if (purifier != null) draft.value = draft.value.withPurifier(purifier)
+        if (models != null) draft.value = draft.value.withCatalog(models)
+    }
+    return draft
+}
+
 /** [initialDraft] and the open flags set the starting state (default: step 1). */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -134,11 +158,17 @@ internal fun SettingsWizard(
     server: PurifierSetup? = null,
     /** Null without a server; every model then resolves to the sample. */
     catalog: ModelCatalogStore? = null,
+    purifier: PurifierDevice? = null,
+    purifierLoad: DeviceLoadState = DeviceLoadState.Ready,
+    onRetryPurifier: suspend () -> Unit = {},
     initialDraft: SettingsDraft = SettingsDraft(),
     initialManualModelOpen: Boolean = false,
     initialScanGuideOpen: Boolean = false,
 ) {
-    var draft by remember { mutableStateOf(initialDraft) }
+    val catalogState = catalog?.state?.collectAsState()?.value
+    val models = (catalogState as? ModelCatalogStore.State.Ready)?.models
+    var draft by rememberSettingsDraft(initialDraft, purifier, models)
+    val awaitsPurifier = draft.awaitsPurifier(context.deviceId, purifier, purifierLoad)
     var manualModelOpen by rememberSaveable { mutableStateOf(initialManualModelOpen) }
     var pickedModelId by rememberSaveable { mutableStateOf<String?>(null) }
     // The form for a model that is not in the catalog, opened from the manual selection or an unknown scan.
@@ -146,10 +176,7 @@ internal fun SettingsWizard(
     var directCode by rememberSaveable { mutableStateOf("") }
     var directCycles by remember { mutableStateOf(emptyMap<FilterType, Int?>()) }
     var unknownModelCode by remember { mutableStateOf<String?>(null) }
-    val catalogState = catalog?.state?.collectAsState()?.value
-    val models = (catalogState as? ModelCatalogStore.State.Ready)?.models
     if (catalog != null) LaunchedEffect(catalog) { catalog.load() }
-    LaunchedEffect(models) { if (models != null) draft = draft.withCatalog(models) }
     var scanGuideOpen by rememberSaveable { mutableStateOf(initialScanGuideOpen) }
     var pressureSheetOpen by rememberSaveable { mutableStateOf(false) }
     var managementSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -403,6 +430,8 @@ internal fun SettingsWizard(
                     manualModelOpen -> ManualModelContent()
                     draft.step == SettingsStep.PURIFIER -> PurifierStepContent(
                         draft = draft,
+                        loading = purifierLoad.takeIf { awaitsPurifier },
+                        onRetry = { scope.launch { onRetryPurifier() } },
                         onPressureClick = { pressureSheetOpen = true },
                         onManagementClick = { managementSheetOpen = true },
                         onLastReplacementClick = { lastReplacementSheetOpen = true },
@@ -488,7 +517,7 @@ internal fun SettingsWizard(
                         if (request != null && !draft.hasAccepted(request)) send(request)
                     }
                 }
-                draft.step == SettingsStep.PURIFIER -> Triple("다음", draft.canAdvance()) { scanGuideOpen = true }
+                draft.step == SettingsStep.PURIFIER -> Triple("다음", draft.canAdvance() && !awaitsPurifier) { scanGuideOpen = true }
                 draft.step == SettingsStep.NETWORK -> Triple("완료", draft.canAdvance() && task !is SensorTask.Working) {
                     if (server == null) CompletedSettingsStore.save(context.settingsKey, draft)
                     onFinished(purifierId.takeIf { server != null })
@@ -505,7 +534,8 @@ internal fun SettingsWizard(
         }
     }
 
-    if (scanGuideOpen) {
+    // Android can restore this sheet open; it starts the sensor steps.
+    if (scanGuideOpen && !awaitsPurifier) {
         ScanGuideSheet(
             onDismiss = { scanGuideOpen = false },
             onStart = {
@@ -668,6 +698,9 @@ private fun CardTitle(text: String) {
 @Composable
 private fun ColumnScope.PurifierStepContent(
     draft: SettingsDraft,
+    /** Set while the registered purifier is not known yet. */
+    loading: DeviceLoadState?,
+    onRetry: () -> Unit,
     onPressureClick: () -> Unit,
     onManagementClick: () -> Unit,
     onLastReplacementClick: () -> Unit,
@@ -682,11 +715,16 @@ private fun ColumnScope.PurifierStepContent(
         }
         // Asked here only when the model is known already; otherwise step 3 asks after the model.
         if (!draft.serverSetup || draft.asksManagement()) ManagementField(draft, onManagementClick)
-        if (draft.asksLastReplacement) LastReplacementField(draft.lastReplacement, onLastReplacementClick)
+        if (draft.asksLastReplacement && loading == null) LastReplacementField(draft.lastReplacement, onLastReplacementClick)
     }
     Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(colors.Black10))
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         CardTitle("모델 • 필터 확인")
+        when (loading) {
+            null, DeviceLoadState.Ready -> Unit
+            DeviceLoadState.Loading -> SensorWorkingBox("등록한 정수기를 불러오고 있어요")
+            is DeviceLoadState.Failed -> SensorFailedBox(loading.message, onRetry)
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()

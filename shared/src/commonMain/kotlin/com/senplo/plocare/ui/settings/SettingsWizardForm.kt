@@ -6,6 +6,7 @@ import com.senplo.plocare.domain.filter.ManagementType
 import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.domain.filter.PurifierModelCatalogEntry
 import com.senplo.plocare.domain.filter.findModelByCode
+import com.senplo.plocare.navigation.NEW_PURIFIER_ID
 import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.PurifierSetupFilter
 import com.senplo.plocare.network.PurifierSetupInput
@@ -27,6 +28,7 @@ import com.senplo.plocare.sensor.WifiSetupException
 import com.senplo.plocare.sensor.isValidModelCode
 import com.senplo.plocare.sensor.parseSensorLabel
 import com.senplo.plocare.ui.consumer.filtercare.replacementDayLabel
+import com.senplo.plocare.ui.consumer.DeviceLoadState
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
@@ -528,6 +530,31 @@ internal fun serverSettingsDraft(purifier: PurifierDevice?, modelCode: String = 
         registered = purifier.hasRegisteredSensor,
     )
 }
+
+/**
+ * Adds the registered [purifier] when its list arrives after the wizard opened. Answers the user gave and a sensor
+ * connected meanwhile stay; that sensor has no model or registration yet, as after [accept].
+ */
+internal fun SettingsDraft.withPurifier(purifier: PurifierDevice): SettingsDraft {
+    if (!serverSetup || this.purifier != null) return this
+    val known = serverSettingsDraft(purifier)
+    return copy(
+        pressure = pressure ?: known.pressure,
+        management = management ?: known.management,
+        fixedModelCode = known.fixedModelCode,
+        purifier = purifier,
+        model = if (sensorCode == null) known.model else model,
+        plannedModel = known.plannedModel,
+        registered = if (sensorCode == null) known.registered else registered,
+    )
+}
+
+/**
+ * The registered purifier [deviceId] is not known yet. Without its model the wizard would take any other model, so
+ * the sensor steps wait for it. An [arrived] purifier counts once [withPurifier] added it.
+ */
+internal fun SettingsDraft.awaitsPurifier(deviceId: String, arrived: PurifierDevice?, load: DeviceLoadState): Boolean =
+    serverSetup && purifier == null && deviceId != NEW_PURIFIER_ID && (arrived != null || load != DeviceLoadState.Ready)
 
 /**
  * Cycles that follow a changed management type of a registered purifier; the server leaves the cycles to the app.
