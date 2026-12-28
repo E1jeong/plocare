@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -30,11 +32,13 @@ fun PloCareNavHost(
     onAudienceChange: (AppAudience) -> Unit = {},
     api: PloCareApi? = null,
 ) {
+    // The process can outlive its activity or wait in the background, and with it a session that expired meanwhile.
+    // This clears it at the start and at every return; the effect below then leaves the Consumer screens.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { api?.sessions?.current() }
+
     // Signing out or an expired session leaves the Consumer screens for the login screen, also when Android restored
     // them without a session. The splash, the login and the Partner screens need no session.
     LaunchedEffect(api, navController) {
-        // The process can outlive its activity, and with it a session that expired meanwhile; this clears it.
-        api?.sessions?.current()
         api?.sessions?.session?.collect { session ->
             if (session == null && navController.showsConsumer()) {
                 navController.leaveForLogin()

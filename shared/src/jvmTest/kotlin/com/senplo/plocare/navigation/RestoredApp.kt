@@ -14,8 +14,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -29,8 +33,9 @@ import com.senplo.plocare.ui.theme.PloCareTheme
 /** The app's navigation host. [restore] starts it again from its saved state, as Android does after it ended the app. */
 @OptIn(ExperimentalTestApi::class)
 internal class RestoredApp(private val test: ComposeUiTest) {
-    private class Start(val api: PloCareApi?, val registry: SaveableStateRegistry) : ViewModelStoreOwner {
+    private class Start(val api: PloCareApi?, val registry: SaveableStateRegistry) : ViewModelStoreOwner, LifecycleOwner {
         override val viewModelStore = ViewModelStore()
+        override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
     }
 
     private var start by mutableStateOf<Start?>(null)
@@ -46,6 +51,7 @@ internal class RestoredApp(private val test: ComposeUiTest) {
                 CompositionLocalProvider(
                     LocalSaveableStateRegistry provides current.registry,
                     LocalViewModelStoreOwner provides current,
+                    LocalLifecycleOwner provides current,
                 ) {
                     PloCareTheme {
                         nav = rememberNavController()
@@ -67,6 +73,15 @@ internal class RestoredApp(private val test: ComposeUiTest) {
         test.runOnIdle { start = null }
         test.waitForIdle()
         show(api, saved)
+    }
+
+    /** Leaves the app and comes back to it; Android keeps the activity. [meanwhile] runs in the background. */
+    fun background(meanwhile: () -> Unit) {
+        test.runOnIdle { start!!.lifecycle.currentState = Lifecycle.State.CREATED }
+        test.waitForIdle()
+        meanwhile()
+        test.runOnIdle { start!!.lifecycle.currentState = Lifecycle.State.RESUMED }
+        test.waitForIdle()
     }
 
     private fun show(api: PloCareApi?, saved: Map<String, List<Any?>>) {

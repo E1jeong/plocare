@@ -75,6 +75,40 @@ class RestoredSessionTest {
         for (route in listOf(Route.Faq, Route.Terms("SERVICE"), Route.Inquiry)) assertStays({ server.api }, Route.ConsumerMain, route)
     }
 
+    /** NAV-04: Android kept the activity, so nothing is restored. */
+    @Test
+    fun returnFromTheBackgroundAfterTheExpiryGoesToTheLogin() {
+        for (route in listOf(Route.Faq, Route.Terms("SERVICE"), Route.Inquiry)) withApp { app ->
+            val server = consumerServer("p1")
+            app.launch(server.api)
+            app.openFromLogin(Route.ConsumerMain, route)
+            app.visited.clear()
+            app.background { server.now = NOW + 200 }
+            app.pass(6_000)
+            app.assertAtLoginOnce(route)
+        }
+    }
+
+    @Test
+    fun returnFromTheBackgroundWithAValidSessionStays() = withApp { app ->
+        val server = consumerServer("p1")
+        app.launch(server.api)
+        app.openFromLogin(Route.ConsumerMain, Route.Faq)
+        app.background {}
+        app.pass(6_000)
+        assertTrue(app.isAt<Route.Faq>())
+    }
+
+    @Test
+    fun partnerScreenStaysAfterTheBackgroundWhenAConsumerSessionExpired() = withApp { app ->
+        val server = consumerServer()
+        app.launch(server.api)
+        app.openFromLogin(Route.PartnerMain, Route.StockLog)
+        app.background { server.now = NOW + 200 }
+        app.pass(6_000)
+        assertTrue(app.isAt<Route.StockLog>())
+    }
+
     /** A consumer session that ended says nothing about a Partner. */
     @Test
     fun partnerScreensStayWhenAConsumerSessionExpired() = withApp { app ->
