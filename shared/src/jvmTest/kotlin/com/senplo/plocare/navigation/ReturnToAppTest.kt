@@ -3,6 +3,7 @@ package com.senplo.plocare.navigation
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -148,6 +149,42 @@ class ReturnToAppTest {
             assertTrue(app.shows("거실에 둘 것"), "$status")
             assertEquals(status != 200, app.shows("서버에서 처리하지 못했어요"))
         }
+    }
+
+    @Test
+    fun aFailedReturnWithoutAPurifierIsToldOnEveryTabThatShowsIt() {
+        for (tab in listOf(ConsumerTabItem.DASHBOARD, ConsumerTabItem.FILTER_CARE, ConsumerTabItem.WATER_REPORT)) withApp { app ->
+            val server = consumerServer()
+            app.launch(server.api)
+            app.openFromLogin(Route.ConsumerMain)
+            app.tab = tab
+            app.waitFor("등록된 정수기가 없습니다")
+            assertReads(app, server, 1)
+            app.background { server.on("GET /v1/purifiers", Answer(503)) }
+            assertReads(app, server, 2)
+            assertTrue(app.shows("등록된 정수기가 없습니다"), "$tab")
+            assertTrue(app.shows("서버에서 처리하지 못했어요"), "$tab")
+        }
+    }
+
+    @Test
+    fun aFailedFirstReadStaysOnTheScreenAfterAReturnAndCanBeRetried() = withApp { app ->
+        val server = consumerServer("p1")
+        val list = server.answers.getValue("GET /v1/purifiers").first()
+        server.on("GET /v1/purifiers", Answer(503))
+        app.launch(server.api)
+        app.openFromLogin(Route.ConsumerMain)
+        app.waitFor("서버에서 처리하지 못했어요")
+        app.background {}
+        assertReads(app, server, 2)
+        assertTrue(app.shows("서버에서 처리하지 못했어요"))
+        assertFalse(app.shows("등록된 정수기가 없습니다"))
+
+        server.on("GET /v1/purifiers", list)
+        // The whole text: the message contains the words too.
+        onNodeWithText("다시 시도").performClick()
+        app.waitFor("필터 p1")
+        assertFalse(app.shows("서버에서 처리하지 못했어요"))
     }
 
     private fun encodeIds(vararg ids: String) = encodeVisitFilterIds(ids.toList())

@@ -127,7 +127,7 @@ fun ConsumerMainScreen(
                 )
                 // Figma has no not-registered Filter/Report frames; they reuse the Dashboard one (459:1812).
                 ConsumerTabItem.FILTER_CARE -> if (snapshot == null) {
-                    NoPurifierScreen(onAddPurifier)
+                    NoPurifierScreen(onAddPurifier, loadState)
                 } else {
                     FilterCareScreen(
                         snapshot = snapshot,
@@ -146,7 +146,7 @@ fun ConsumerMainScreen(
                     )
                 }
                 ConsumerTabItem.WATER_REPORT -> if (snapshot == null) {
-                    NoPurifierScreen(onAddPurifier)
+                    NoPurifierScreen(onAddPurifier, loadState)
                 } else {
                     WaterReportScreen(snapshot = snapshot)
                 }

@@ -102,6 +102,7 @@ import com.senplo.plocare.ui.components.PloCareChip
 import com.senplo.plocare.ui.components.PloCareConfirmDialog
 import com.senplo.plocare.ui.components.PloCareTextField
 import com.senplo.plocare.ui.components.PloCareToastHost
+import com.senplo.plocare.ui.components.PloCareToastState
 import com.senplo.plocare.ui.components.rememberToastState
 import plocare.shared.generated.resources.ic_add
 import plocare.shared.generated.resources.ic_chevron_down
@@ -134,10 +135,7 @@ fun HomeDashboardScreen(
     val toast = rememberToastState()
     val scope = rememberCoroutineScope()
 
-    // With purifiers on screen a failed refresh is a toast; without any, the caller shows the failure.
-    LaunchedEffect(loadState) {
-        if (loadState is DeviceLoadState.Failed) toast.show(loadState.message)
-    }
+    LoadFailureToast(loadState, toast)
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (snapshot == null) {
@@ -184,11 +182,27 @@ fun HomeDashboardScreen(
     }
 }
 
+/** Tells a failed refresh over a list that stays; without a list, the caller shows the failure instead. */
+@Composable
+private fun LoadFailureToast(loadState: DeviceLoadState, toast: PloCareToastState) {
+    LaunchedEffect(loadState) {
+        if (loadState is DeviceLoadState.Failed) toast.show(loadState.message)
+    }
+}
+
 /** The not-registered screen for Consumer tabs that need a purifier; Figma draws only the Dashboard one. */
 @Composable
-fun NoPurifierScreen(onAddPurifier: PurifierAdder? = null) {
+fun NoPurifierScreen(onAddPurifier: PurifierAdder? = null, loadState: DeviceLoadState = DeviceLoadState.Ready) {
     var addSheetOpen by rememberSaveable { mutableStateOf(false) }
-    NoPurifierContent(onAdd = { addSheetOpen = true })
+    val toast = rememberToastState()
+    LoadFailureToast(loadState, toast)
+    Box(modifier = Modifier.fillMaxSize()) {
+        NoPurifierContent(onAdd = { addSheetOpen = true })
+        PloCareToastHost(
+            state = toast,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 30.dp),
+        )
+    }
     if (addSheetOpen) {
         AddPurifierSheet(onDismiss = { addSheetOpen = false }, adder = onAddPurifier)
     }
