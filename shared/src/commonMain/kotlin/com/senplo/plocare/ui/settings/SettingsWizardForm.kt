@@ -586,6 +586,7 @@ internal fun SettingsDraft.setupInput(nickname: String): PurifierSetupInput? {
         },
         newCycles = newCycles(type),
         installedOn = (lastReplacement as? LastReplacement.On)?.date?.takeIf { asksLastReplacement },
+        catalog = model.catalog,
     )
 }
 

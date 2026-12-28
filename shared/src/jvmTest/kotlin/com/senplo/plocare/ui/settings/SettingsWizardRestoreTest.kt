@@ -12,6 +12,7 @@ import com.senplo.plocare.navigation.SetupTarget
 import com.senplo.plocare.navigation.setupTarget
 import com.senplo.plocare.network.Answer
 import com.senplo.plocare.network.ApiException
+import com.senplo.plocare.network.FakePurifiers
 import com.senplo.plocare.network.FakeServer
 import com.senplo.plocare.network.PurifierServer
 import com.senplo.plocare.sensor.SensorLabel
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
@@ -36,6 +38,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -326,6 +329,70 @@ class SettingsWizardRestoreTest {
         } finally {
             phone.close()
         }
+    }
+
+    /** Step 4 registered model A-1, but the answer did not arrive (WIZ-04). */
+    private fun afterLostAnswer(block: suspend CoroutineScope.(Phone, FakePurifiers) -> Unit): Unit = runBlocking {
+        val phone = Phone(this)
+        val purifiers = FakePurifiers(phone.server, CATALOG)
+        try {
+            phone.openWizard()
+            phone.ready()
+            phone.finish("A-1")
+            phone.server.lostAnswers += "POST /v1/purifiers"
+            assertFailsWith<ApiException.Offline> { phone.save() }
+            block(phone, purifiers)
+        } finally {
+            phone.close()
+        }
+    }
+
+    @Test
+    fun aRestoredWizardRepeatsARegistrationWithoutAnAnswer() {
+        for (appEnded in listOf(true, false)) afterLostAnswer { phone, purifiers ->
+            phone.restore(appEnded)
+            phone.ready()
+            assertEquals(ROUTE, phone.target.context)
+            phone.finish("A-1")
+            assertEquals("p1", phone.save())
+            assertEquals("p1", purifiers.single.id)
+
+            // From here the saved ID takes over (WIZ-03).
+            phone.restore(appEnded)
+            phone.ready()
+            assertEquals("p1", phone.target.context.deviceId)
+            phone.finish("A-1")
+            assertEquals("p1", phone.save())
+            assertEquals(2, phone.creations)
+        }
+    }
+
+    @Test
+    fun changedAnswersAfterTheRestoreReplaceThatPurifier() = afterLostAnswer { phone, purifiers ->
+        phone.restore()
+        phone.ready()
+        phone.finish("B-2")
+        phone.state.value = phone.state.value.copy(lastReplacement = LastReplacement.On(LocalDate(2026, 10, 3)))
+        assertEquals("p2", phone.save())
+        assertEquals("p2", purifiers.single.id)
+        assertEquals("B-2", purifiers.single.modelCode)
+        assertEquals(LocalDate(2026, 10, 3), purifiers.single.installedOn)
+        assertNotEquals(purifiers.keys[1], purifiers.keys[2])
+    }
+
+    @Test
+    fun aRestoreAfterALostDeletionRegistersOnePurifierWithANewKey() = afterLostAnswer { phone, purifiers ->
+        phone.finish("B-2")
+        phone.server.lostAnswers += "DELETE /v1/purifiers/p1"
+        assertFailsWith<ApiException.Offline> { phone.save() }
+        assertEquals(emptyList(), purifiers.ids)
+
+        phone.restore()
+        phone.ready()
+        phone.finish("B-2")
+        assertEquals("p2", phone.save())
+        assertEquals("B-2", purifiers.single.modelCode)
+        assertEquals(2, purifiers.keys.distinct().size)
     }
 }
 

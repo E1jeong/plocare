@@ -28,6 +28,7 @@ import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.PloCareApi
 import com.senplo.plocare.network.PurifierServer
 import com.senplo.plocare.network.PurifierSetup
+import com.senplo.plocare.network.RegistrationProgress
 import com.senplo.plocare.network.serverFailureMessage
 import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
 import com.senplo.plocare.ui.consumer.ConsumerMainScreen
@@ -422,6 +423,7 @@ internal class SetupTarget(
  * The target of the wizard at [route]. A new purifier gets its ID while the wizard runs. When the wizard starts again
  * after that (Android restored it, the phone was rotated, or the flow test closed), it goes on with that purifier
  * instead of registering another one. When the server no longer lists it for this account, the wizard is for a new one.
+ * A registration without an answer goes on with its key: the wizard still is for a new purifier then (PurifierSetup.save).
  */
 @Composable
 internal fun ConsumerDeviceSession.setupTarget(
@@ -432,7 +434,15 @@ internal fun ConsumerDeviceSession.setupTarget(
     var createdId by rememberSaveable { mutableStateOf<String?>(null) }
     // Only a purifier of an earlier start: in the same run another model can still replace it (PurifierSetup.save).
     val earlierId = remember { createdId }
-    val server = remember(this) { PurifierSetup(api, onCreatedChange = { createdId = it }) }
+    var registrationKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var obsoleteId by rememberSaveable { mutableStateOf<String?>(null) }
+    val server = remember(this) {
+        PurifierSetup(api, progress = RegistrationProgress(registrationKey, createdId, obsoleteId)) {
+            registrationKey = it.key
+            createdId = it.createdId
+            obsoleteId = it.obsoleteId
+        }
+    }
     if (earlierId == null) {
         val load by loadState.collectAsState()
         return SetupTarget(route, loadedDevice(route.deviceId, retryAfter), load, { refresh() }, server)

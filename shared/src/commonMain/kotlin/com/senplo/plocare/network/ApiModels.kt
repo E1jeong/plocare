@@ -104,7 +104,12 @@ data class CreatePurifierRequest(
     /** The filters start on this day; today when left out. */
     @SerialName("installed_on") val installedOn: LocalDate? = null,
     val filters: List<FilterInput>? = null,
-)
+    /** A UUID; a repeat with the same key returns the purifier that is already registered, unchanged. */
+    @SerialName("registration_key") val registrationKey: String? = null,
+) {
+    // Keep the key out of logs.
+    override fun toString(): String = "CreatePurifierRequest"
+}
 
 @Serializable
 data class UpdatePurifierRequest(
@@ -146,6 +151,8 @@ data class PurifierResponse(
     val filters: List<FilterResponse>,
     val devices: List<PurifierSensorResponse>,
     @SerialName("created_at") val createdAt: Long,
+    /** Null for a model that is not in the catalog. */
+    @SerialName("catalog_model_id") val catalogModelId: String? = null,
 )
 
 @Serializable

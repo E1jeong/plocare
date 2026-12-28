@@ -25,6 +25,12 @@ internal class FakeServer(settings: Settings = MapSettings(), signedIn: Boolean 
     var lastAuthorization: String? = null
     var offline = false
 
+    /** Takes a request before the scripted answers; null leaves it to them. */
+    var handler: ((key: String, body: String) -> Answer?)? = null
+
+    /** Requests that the server carries out once more, but whose answer does not arrive. */
+    val lostAnswers = mutableListOf<String>()
+
     /** Answers wait for it. */
     var gate: Job? = null
     val sessions = SessionStore(settings) { NOW }
@@ -37,9 +43,12 @@ internal class FakeServer(settings: Settings = MapSettings(), signedIn: Boolean 
                 calls += key
                 lastAuthorization = request.headers[HttpHeaders.Authorization]
                 bodies[key] = request.body.toByteArray().decodeToString()
-                val queue = answers[key] ?: error("unexpected $key")
-                // The last answer repeats.
-                val answer = if (queue.size > 1) queue.removeFirst() else queue.first()
+                val answer = handler?.invoke(key, bodies.getValue(key)) ?: run {
+                    val queue = answers[key] ?: error("unexpected $key")
+                    // The last answer repeats.
+                    if (queue.size > 1) queue.removeFirst() else queue.first()
+                }
+                if (lostAnswers.remove(key)) throw IllegalStateException("connection lost")
                 respond(answer.body, HttpStatusCode.fromValue(answer.status), headersOf(HttpHeaders.ContentType, "application/json"))
             },
         ),

@@ -267,7 +267,7 @@ class PloCareApiTest {
             """{"management_type":"visit_2m","nickname":"주방","model_code":"A-IN900","prv_pressure_ckgf_cm2":200,""" +
                 """"filters":[{"stage":1,"name":"세디먼트","filter_type":"sediment","rated_capacity_ml":1500000},""" +
                 """{"stage":2,"name":"기타","filter_type":"unspecified"}]}""",
-            server.bodies["POST /v1/purifiers"],
+            server.bodies.getValue("POST /v1/purifiers").replace(Regex(""","registration_key":"[0-9a-f-]{36}""""), ""),
         )
         // A retry registers nothing new.
         assertEquals("p1", setup.save(null, input))
