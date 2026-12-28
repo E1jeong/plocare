@@ -15,6 +15,8 @@ import com.senplo.plocare.ui.consumer.mypage.contactStatus
 import com.senplo.plocare.ui.consumer.mypage.visitSummary
 import com.senplo.plocare.ui.consumer.support.InquiryCategory
 import com.senplo.plocare.ui.consumer.support.TermsDocument
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -183,5 +185,61 @@ class AccountSessionTest {
         assertEquals(ContactStatus.MISSING, contactStatus(session.contact.value))
         assertEquals(ContactSaveResult.Saved, session.saveContact(ContactAddressDraft(address = "서울"), withConsent = true))
         assertEquals("서울", session.contact.value.valueOrNull?.address)
+    }
+
+    /** Starts [read] twice; the first one takes its answer and ends last. */
+    private suspend fun TestScope.overlap(server: FakeServer, call: String, read: suspend () -> Unit) {
+        val held = server.holdNext(call)
+        val late = launch { read() }
+        held.arrived.await()
+        read()
+        held.release.complete(Unit)
+        late.join()
+    }
+
+    @Test
+    fun aLateOlderReadDoesNotReplaceTheContactOrTheVisits() = runTest {
+        val server = FakeServer()
+        val session = session(server)
+        // The older read brings an old value, then fails.
+        for (late in listOf(Answer(200, noContact), Answer(500))) {
+            server.on("GET /v1/account/contact", Answer(200, contact()), late)
+            overlap(server, "GET /v1/account/contact") { session.loadContact() }
+            assertEquals(ContactStatus.SAVED, contactStatus(session.contact.value))
+        }
+        for (late in listOf(Answer(200, "[]"), Answer(500))) {
+            server.on("GET /v1/visit-requests", Answer(200, "[${visit("v1", "requested")}]"), late)
+            overlap(server, "GET /v1/visit-requests") { session.loadVisits() }
+            assertEquals(1, session.visits!!.value.valueOrNull?.size)
+        }
+    }
+
+    /** The first reads overlap, and the older one fails last. */
+    @Test
+    fun aLateFailureDoesNotHideTheFirstContact() = runTest {
+        val server = FakeServer()
+        val session = session(server)
+        server.on("GET /v1/account/contact", Answer(200, contact()), Answer(500))
+        overlap(server, "GET /v1/account/contact") { session.loadContact() }
+        assertEquals(ContactStatus.SAVED, contactStatus(session.contact.value))
+    }
+
+    @Test
+    fun overlappingReadsThatEndInTheirOrderBringTheLastContact() = runTest {
+        val server = FakeServer()
+        val session = session(server)
+        server.on("GET /v1/account/contact", Answer(200, noContact), Answer(200, contact()))
+        val first = server.holdNext("GET /v1/account/contact")
+        val older = launch { session.loadContact() }
+        first.arrived.await()
+        val second = server.holdNext("GET /v1/account/contact")
+        val newer = launch { session.loadContact() }
+        second.arrived.await()
+        first.release.complete(Unit)
+        older.join()
+        assertEquals(ContactStatus.MISSING, contactStatus(session.contact.value))
+        second.release.complete(Unit)
+        newer.join()
+        assertEquals(ContactStatus.SAVED, contactStatus(session.contact.value))
     }
 }

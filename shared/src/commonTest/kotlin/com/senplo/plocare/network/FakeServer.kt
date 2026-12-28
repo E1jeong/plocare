@@ -11,16 +11,26 @@ import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal const val NOW = 1_797_400_000L
 
 internal class Answer(val status: Int, val body: String = "")
 
+internal class HeldRequest {
+    val arrived = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+}
+
 /** Scripted server: answers by `METHOD /path` and records what it was sent. */
 internal class FakeServer(settings: Settings = MapSettings(), signedIn: Boolean = true) {
     val answers = mutableMapOf<String, ArrayDeque<Answer>>()
     val calls = mutableListOf<String>()
+    // The screens read several routes at once.
+    private val callsLock = Mutex()
     val bodies = mutableMapOf<String, String>()
     var lastAuthorization: String? = null
     var offline = false
@@ -46,7 +56,7 @@ internal class FakeServer(settings: Settings = MapSettings(), signedIn: Boolean 
                 gate?.join()
                 if (offline) throw IllegalStateException("no route to host")
                 val key = "${request.method.value} ${request.url.encodedPath}"
-                calls += key
+                callsLock.withLock { calls += key }
                 beforeAnswer?.invoke(key)
                 lastAuthorization = request.headers[HttpHeaders.Authorization]
                 bodies[key] = request.body.toByteArray().decodeToString()
@@ -68,5 +78,16 @@ internal class FakeServer(settings: Settings = MapSettings(), signedIn: Boolean 
 
     fun on(key: String, vararg answer: Answer) {
         answers[key] = ArrayDeque(answer.toList())
+    }
+
+    /** Holds the next request [key] back until it is released; it takes its answer only then. */
+    fun holdNext(key: String): HeldRequest = HeldRequest().also { held ->
+        beforeAnswer = {
+            if (it == key) {
+                beforeAnswer = null
+                held.arrived.complete(Unit)
+                held.release.await()
+            }
+        }
     }
 }

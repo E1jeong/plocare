@@ -171,6 +171,96 @@ class PloCareApiTest {
         assertIs<DeviceLoadState.Failed>(session.loadState.value)
     }
 
+    private fun namedPurifiers(vararg names: String) = FakeServer().apply {
+        on("GET /v1/purifiers", *names.map { Answer(200, "[${PURIFIER.replace("\"nickname\":null", "\"nickname\":\"$it\"")}]") }.toTypedArray())
+        on("GET /v1/purifiers/p1/usage", Answer(200, USAGE))
+        on("GET /v1/purifiers/p1/replacements", Answer(200, "[]"))
+    }
+
+    @Test
+    fun overlappingReadsKeepTheResultOfTheOneThatStartedLast() = runTest {
+        // The held request takes its answer last, so the second name is the older read's.
+        val server = namedPurifiers("새 이름", "옛 이름", "더 새 이름")
+        val session = ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api))
+        val held = server.holdNext("GET /v1/purifiers")
+        val late = launch { session.refresh() }
+        held.arrived.await()
+        session.refresh()
+        assertEquals("새 이름", session.selectedDevice().nickname)
+        held.release.complete(Unit)
+        late.join()
+        assertEquals("새 이름", session.selectedDevice().nickname)
+        assertEquals(DeviceLoadState.Ready, session.loadState.value)
+        session.refresh()
+        assertEquals("더 새 이름", session.selectedDevice().nickname)
+    }
+
+    @Test
+    fun overlappingReadsThatEndInTheirOrderBothCount() = runTest {
+        val server = namedPurifiers("먼저", "나중")
+        val session = ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api))
+        val first = server.holdNext("GET /v1/purifiers")
+        val older = launch { session.refresh() }
+        first.arrived.await()
+        val second = server.holdNext("GET /v1/purifiers")
+        val newer = launch { session.refresh() }
+        second.arrived.await()
+        first.release.complete(Unit)
+        older.join()
+        assertEquals("먼저", session.selectedDevice().nickname)
+        second.release.complete(Unit)
+        newer.join()
+        assertEquals("나중", session.selectedDevice().nickname)
+    }
+
+    /** The user acts while the read of a return to the app still runs. */
+    @Test
+    fun aReadFromBeforeAChangeDoesNotTakeItBack() = runTest {
+        val server = namedPurifiers("주방", "주방", "거실")
+        server.on("PATCH /v1/purifiers/p1", Answer(200, PURIFIER))
+        server.on("DELETE /v1/purifiers/p1", Answer(204))
+        val session = ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api))
+        session.refresh()
+        val rename = server.holdNext("GET /v1/purifiers")
+        val read = launch { session.refreshOnReturn() }
+        rename.arrived.await()
+        assertNull(session.renameDevice("p1", "거실"))
+        rename.release.complete(Unit)
+        read.join()
+        assertEquals("거실", session.selectedDevice().nickname)
+        // It asks again, so the usage is still a new one.
+        assertEquals(3, server.calls.count { it == "GET /v1/purifiers" })
+
+        // The read brings the list without the purifier before the answer to the removal arrives.
+        val removal = server.holdNext("DELETE /v1/purifiers/p1")
+        val remove = launch { assertNull(session.removeDevice("p1")) }
+        removal.arrived.await()
+        server.on("GET /v1/purifiers", Answer(200, "[]"))
+        session.refreshOnReturn()
+        removal.release.complete(Unit)
+        remove.join()
+        assertEquals(emptyList(), session.devices.value)
+    }
+
+    @Test
+    fun onlyAFailedReturnKeepsTheScreenOfAnEmptyList() = runTest {
+        val server = FakeServer()
+        server.on("GET /v1/purifiers", Answer(500), Answer(200, "[]"), Answer(500))
+        val session = ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api))
+        fun keeps() = assertIs<DeviceLoadState.Failed>(session.loadState.value).keepsEmptyList
+        session.refreshOnReturn()
+        assertFalse(keeps())
+        session.refreshOnReturn()
+        assertEquals(DeviceLoadState.Ready, session.loadState.value)
+        repeat(2) {
+            session.refreshOnReturn()
+            assertTrue(keeps())
+        }
+        // For example after the wizard registered the first purifier.
+        session.refresh()
+        assertFalse(keeps())
+    }
+
     @Test
     fun sessionShowsServerPurifiersAndKeepsThemWhenARefreshFails() = runTest {
         val server = FakeServer()

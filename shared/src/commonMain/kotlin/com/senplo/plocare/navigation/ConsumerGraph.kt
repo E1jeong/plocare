@@ -9,7 +9,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -74,12 +76,7 @@ internal const val PURIFIER_GONE_MESSAGE = "이 정수기를 찾을 수 없어�
 fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCareApi? = null) {
     composable<Route.ConsumerMain> { entry ->
         val session = viewModel<ConsumerDeviceSession>(entry, factory = consumerSessionFactory(entry, api))
-        // Runs on every return to this screen, so a finished wizard shows its purifier.
-        if (api != null) {
-            LaunchedEffect(session) { session.refresh() }
-            LaunchedEffect(session) { session.account.loadContact() }
-            LaunchedEffect(session) { session.account.loadVisits() }
-        }
+        if (api != null) session.ReadWhenShown(api)
         val tabName by entry.savedStateHandle
             .getStateFlow(CONSUMER_TAB_KEY, ConsumerTabItem.DASHBOARD.name)
             .collectAsState()
@@ -427,6 +424,26 @@ internal fun NavHostController.rememberConsumerSession(entry: NavBackStackEntry,
 private fun NavHostController.rememberConsumerSessionOrNull(entry: NavBackStackEntry, api: PloCareApi?): ConsumerDeviceSession? {
     val forConsumer = remember(entry) { showsConsumer() }
     return if (forConsumer) rememberConsumerSession(entry, api) else null
+}
+
+/**
+ * Reads everything the main screen shows, once for each time it appears: on every return to this screen, so a finished
+ * wizard shows its purifier, and on every return to the app, so the usage is not the one from before.
+ */
+@Composable
+private fun ConsumerDeviceSession.ReadWhenShown(api: PloCareApi) {
+    val scope = rememberCoroutineScope()
+    var entered by remember(this) { mutableStateOf(false) }
+    // Also runs when the screen enters while it is started already.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        // PloCareNavHost leaves this screen when the session expired; the order of the two effects is not fixed.
+        if (api.sessions.current() == null) return@LifecycleEventEffect
+        val isReturn = entered
+        entered = true
+        scope.launch { if (isReturn) refreshOnReturn() else refresh() }
+        scope.launch { account.loadContact() }
+        scope.launch { account.loadVisits() }
+    }
 }
 
 /**

@@ -36,10 +36,11 @@ internal class AccountSession(private val server: AccountServer?) {
     /** Null once it is known that no contact is saved. */
     val contact: StateFlow<RemoteState<ContactAddressDraft?>> = _contact.asStateFlow()
 
+    private val contactOrder = ReadOrder()
+
     suspend fun loadContact() {
         if (server == null) return
-        if (_contact.value is RemoteState.Failed) _contact.value = RemoteState.Loading
-        _contact.value = _contact.value.reread(server::contact)
+        _contact.reread(contactOrder, server::contact)
     }
 
     /** [withConsent] is true when the user agreed to the documents on this screen. */
@@ -60,10 +61,11 @@ internal class AccountSession(private val server: AccountServer?) {
     /** Newest first; null without a server, where the screens show the Figma sample. */
     val inquiries: StateFlow<RemoteState<List<Inquiry>>>? = if (server == null) null else _inquiries.asStateFlow()
 
+    private val inquiriesOrder = ReadOrder()
+
     suspend fun loadInquiries() {
         if (server == null) return
-        if (_inquiries.value is RemoteState.Failed) _inquiries.value = RemoteState.Loading
-        _inquiries.value = _inquiries.value.reread(server::inquiries)
+        _inquiries.reread(inquiriesOrder, server::inquiries)
     }
 
     /** Returns a message when the inquiry was not sent. */
@@ -94,10 +96,11 @@ internal class AccountSession(private val server: AccountServer?) {
     /** Every visit request, newest first; null without a server, where a purifier carries its local ticket. */
     val visits: StateFlow<RemoteState<List<Visit>>>? = if (server == null) null else _visits.asStateFlow()
 
+    private val visitsOrder = ReadOrder()
+
     suspend fun loadVisits() {
         if (server == null) return
-        if (_visits.value is RemoteState.Failed) _visits.value = RemoteState.Loading
-        _visits.value = _visits.value.reread(server::visits)
+        _visits.reread(visitsOrder, server::visits)
     }
 
     suspend fun requestVisit(purifierId: String, draft: VisitRequestDraft): VisitRequestResult {

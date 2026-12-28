@@ -22,6 +22,7 @@ import com.senplo.plocare.ui.components.PloCareButton
 import com.senplo.plocare.ui.components.PloCareButtonSize
 import com.senplo.plocare.ui.theme.PloCareColor
 import com.senplo.plocare.ui.theme.PloCareTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** A value that is read from the server; sample data is always [Ready]. */
 sealed interface RemoteState<out T> {
@@ -34,11 +35,32 @@ sealed interface RemoteState<out T> {
 
 internal val <T> RemoteState<T>.valueOrNull: T? get() = (this as? RemoteState.Ready)?.value
 
-/** The next state after reading again; a failure keeps a value that was read before. */
-internal suspend fun <T> RemoteState<T>.reread(read: suspend () -> T): RemoteState<T> = try {
-    RemoteState.Ready(read())
-} catch (e: ApiException) {
-    if (this is RemoteState.Ready) this else RemoteState.Failed(e.serverFailureMessage())
+/** Tells whether the result of a read is still wanted when reads of the same data overlap. */
+internal class ReadOrder {
+    private var started = 0
+    private var newestSuccess = 0
+
+    /** Returns the number of a read that starts now. */
+    fun start(): Int = ++started
+
+    /** Call when read [number] succeeded; false when a read that started later succeeded before it. */
+    fun succeed(number: Int): Boolean {
+        if (number < newestSuccess) return false
+        newestSuccess = number
+        return true
+    }
+}
+
+/** Reads the value again. A failure keeps a value that was read before, also by an overlapping read. */
+internal suspend fun <T> MutableStateFlow<RemoteState<T>>.reread(order: ReadOrder, read: suspend () -> T) {
+    if (value is RemoteState.Failed) value = RemoteState.Loading
+    val number = order.start()
+    try {
+        val result = read()
+        if (order.succeed(number)) value = RemoteState.Ready(result)
+    } catch (e: ApiException) {
+        if (value !is RemoteState.Ready) value = RemoteState.Failed(e.serverFailureMessage())
+    }
 }
 
 /** Shows [content] once the value is there; until then a progress mark, or the failure with `다시 시도`. */

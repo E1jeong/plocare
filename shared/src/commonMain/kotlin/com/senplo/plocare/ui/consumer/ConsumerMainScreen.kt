@@ -103,7 +103,8 @@ fun ConsumerMainScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            if (devices.isEmpty() && loadState != DeviceLoadState.Ready && currentTab != ConsumerTabItem.MY_PAGE) {
+            val listKnown = loadState == DeviceLoadState.Ready || (loadState as? DeviceLoadState.Failed)?.keepsEmptyList == true
+            if (devices.isEmpty() && !listKnown && currentTab != ConsumerTabItem.MY_PAGE) {
                 DeviceLoadContent(loadState, onRetry = onRefreshTelemetry)
                 return@Box
             }

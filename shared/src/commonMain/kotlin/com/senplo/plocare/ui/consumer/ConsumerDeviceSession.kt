@@ -31,7 +31,8 @@ sealed interface DeviceLoadState {
 
     data object Ready : DeviceLoadState
 
-    data class Failed(val message: String) : DeviceLoadState
+    /** [keepsEmptyList]: the read before found no purifier, and that screen stays with what the user has open on it. */
+    data class Failed(val message: String, val keepsEmptyList: Boolean = false) : DeviceLoadState
 }
 
 /** The server's answer when a filter to replace is no longer installed, or a replacement can no longer be undone. */
@@ -89,12 +90,29 @@ class ConsumerDeviceSession(
 
     /** Successful reads, so that a read that fails late can tell whether another one succeeded meanwhile. */
     private var successfulReads = 0
+    private val readOrder = ReadOrder()
+
+    /** Changes that the server accepted and the list already shows. */
+    private var localChanges = 0
+
+    /** [refresh] when the user comes back to the app: what they see and have open stays. */
+    suspend fun refreshOnReturn() {
+        // Without a choice the first purifier shows, and one added on another phone would take its place.
+        if (selectedId.value.isEmpty()) devices.value.firstOrNull()?.let { select(it.id) }
+        val before = loadState.value
+        val knownEmpty = devices.value.isEmpty() &&
+            (before == DeviceLoadState.Ready || (before as? DeviceLoadState.Failed)?.keepsEmptyList == true)
+        read(Clock.System.now(), keepsEmptyList = knownEmpty)
+    }
 
     /**
      * Reads the purifiers again. A failure keeps the last list and is reported in [loadState], unless an overlapping
-     * read succeeded after this one started.
+     * read succeeded after this one started. A read that started before a successful one and ends after it changes
+     * nothing.
      */
-    suspend fun refresh(at: Instant = Clock.System.now()) {
+    suspend fun refresh(at: Instant = Clock.System.now()) = read(at, keepsEmptyList = false)
+
+    private suspend fun read(at: Instant, keepsEmptyList: Boolean) {
         if (server == null) {
             _now.value = at
             if (devices.value.isNotEmpty()) repository.refreshTelemetry(selectedDevice().id, at)
@@ -102,13 +120,25 @@ class ConsumerDeviceSession(
         }
         val readsAtStart = successfulReads
         try {
-            repository.setDevices(server.load())
+            var number: Int
+            var changesAtStart: Int
+            var loaded: List<PurifierDevice>
+            do {
+                number = readOrder.start()
+                changesAtStart = localChanges
+                loaded = server.load()
+                // The user changed a purifier meanwhile, so this answer can still have it as it was.
+            } while (localChanges != changesAtStart)
+            if (!readOrder.succeed(number)) return
+            repository.setDevices(loaded)
             reminders?.update(devices.value)
             _now.value = at
             successfulReads++
             _loadState.value = DeviceLoadState.Ready
         } catch (e: ApiException) {
-            if (successfulReads == readsAtStart) _loadState.value = DeviceLoadState.Failed(e.serverFailureMessage())
+            if (successfulReads == readsAtStart) {
+                _loadState.value = DeviceLoadState.Failed(e.serverFailureMessage(), keepsEmptyList)
+            }
         }
     }
 
@@ -131,6 +161,7 @@ class ConsumerDeviceSession(
         // Shows the replacement even when the refresh, which brings the new filter IDs, fails. A refresh that ran
         // meanwhile can have brought them already.
         if (repository.device(deviceId)?.filters.orEmpty().map { it.id }.containsAll(filterIds)) {
+            localChanges++
             repository.recordReplacement(
                 deviceId,
                 filterIds,
@@ -200,6 +231,7 @@ class ConsumerDeviceSession(
         } catch (e: ApiException) {
             return e.serverFailureMessage()
         }
+        localChanges++
         repository.renameDevice(id, trimmed)
         return null
     }
@@ -211,7 +243,9 @@ class ConsumerDeviceSession(
         } catch (e: ApiException) {
             return e.serverFailureMessage()
         }
-        repository.removeDevice(id)
+        localChanges++
+        // An overlapping read can have brought the list without it already.
+        if (repository.device(id) != null) repository.removeDevice(id)
         // The server cancelled the open visit of this purifier.
         account.loadVisits()
         if (selectedId.value == id) {
