@@ -54,6 +54,41 @@ class RestoredSessionTest {
         FakeServer(settings, signedIn = false)
     }
 
+    /** Android ended only the activity: the process keeps its session store, whose session expired meanwhile. */
+    @Test
+    fun restoreInTheSameProcessAfterTheExpiryGoesToTheLogin() {
+        val withoutServerCall = listOf(Route.Faq, Route.Terms("SERVICE"), Route.Inquiry)
+        for (route in withoutServerCall + Route.VisitRequest()) withApp { app ->
+            val server = consumerServer("p1")
+            app.launch(server.api)
+            app.openFromLogin(Route.ConsumerMain, route)
+            server.now = NOW + 200
+            app.restore(server.api)
+            app.pass(6_000)
+            app.assertAtLoginOnce(route)
+        }
+    }
+
+    @Test
+    fun restoreInTheSameProcessWithAValidSessionStays() {
+        val server = consumerServer("p1")
+        for (route in listOf(Route.Faq, Route.Terms("SERVICE"), Route.Inquiry)) assertStays({ server.api }, Route.ConsumerMain, route)
+    }
+
+    /** A consumer session that ended says nothing about a Partner. */
+    @Test
+    fun partnerScreensStayWhenAConsumerSessionExpired() = withApp { app ->
+        val server = consumerServer()
+        app.launch(server.api)
+        app.openFromLogin(Route.PartnerMain, Route.StockLog)
+        server.now = NOW + 200
+        val before = app.nav.currentDestination?.route
+        app.restore(server.api)
+        app.pass(6_000)
+        assertEquals(before, app.nav.currentDestination?.route)
+        assertEquals(0, app.visits<Route.Login>())
+    }
+
     @Test
     fun coldStartWithoutASessionShowsTheSplashThenTheLoginOnce() = withApp { app ->
         app.launch(consumerServer(signedIn = false).api)

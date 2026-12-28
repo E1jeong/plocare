@@ -33,7 +33,10 @@ internal class FakeServer(settings: Settings = MapSettings(), signedIn: Boolean 
 
     /** Answers wait for it. */
     var gate: Job? = null
-    val sessions = SessionStore(settings) { NOW }
+
+    /** The phone's clock; the session of [signedIn] ends at [NOW] + 100. */
+    var now = NOW
+    val sessions = SessionStore(settings) { now }
     private val client = HttpClientFactory.configure(
         HttpClient(
             MockEngine { request ->

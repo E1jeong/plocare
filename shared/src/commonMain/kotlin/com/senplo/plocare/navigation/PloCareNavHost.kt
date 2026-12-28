@@ -33,6 +33,8 @@ fun PloCareNavHost(
     // Signing out or an expired session leaves the Consumer screens for the login screen, also when Android restored
     // them without a session. The splash, the login and the Partner screens need no session.
     LaunchedEffect(api, navController) {
+        // The process can outlive its activity, and with it a session that expired meanwhile; this clears it.
+        api?.sessions?.current()
         api?.sessions?.session?.collect { session ->
             if (session == null && navController.showsConsumer()) {
                 navController.leaveForLogin()
