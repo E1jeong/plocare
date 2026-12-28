@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -32,11 +34,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -413,7 +417,8 @@ internal fun SettingsWizard(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                // Each step starts at its top, also after the sensor step scrolled to `센서 찾기`.
+                .verticalScroll(key(draft.step) { rememberScrollState() })
                 .padding(start = 12.dp, top = 24.dp, end = 12.dp, bottom = 12.dp),
         ) {
             val stepTask = task?.takeIf { it.request.step == draft.step }
@@ -947,14 +952,27 @@ private fun SensorFoundBox(sensorCode: String, badge: String) {
     }
 }
 
-/** In-house row (no Figma frame): tells the connected sensor from others nearby by its blinking LED. */
+/**
+ * In-house row (no Figma frame): tells the connected sensor from others nearby by its blinking LED. It appears below
+ * the camera when the sensor connects, often below the visible area, so it scrolls itself into view then.
+ */
 @Composable
-private fun IdentifyRow(state: IdentifyState, onIdentify: () -> Unit) = when (state) {
-    IdentifyState.Idle ->
-        FallbackRow(title = "센서 찾기", action = "센서 불빛을 ${IDENTIFY_BLINK_SECONDS}초 동안 깜빡이기", onClick = onIdentify)
-    IdentifyState.Sending -> SensorWorkingBox("센서에 신호를 보내고 있어요")
-    IdentifyState.Blinking -> SensorWorkingBox("센서 불빛이 깜빡이고 있어요")
-    is IdentifyState.Failed -> SensorFailedBox(state.message, onRetry = onIdentify)
+private fun IdentifyRow(state: IdentifyState, onIdentify: () -> Unit) {
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(requester) {
+        // The row has no position before its first frame.
+        withFrameNanos { }
+        requester.bringIntoView()
+    }
+    Box(modifier = Modifier.fillMaxWidth().bringIntoViewRequester(requester)) {
+        when (state) {
+            IdentifyState.Idle ->
+                FallbackRow(title = "센서 찾기", action = "센서 불빛을 ${IDENTIFY_BLINK_SECONDS}초 동안 깜빡이기", onClick = onIdentify)
+            IdentifyState.Sending -> SensorWorkingBox("센서에 신호를 보내고 있어요")
+            IdentifyState.Blinking -> SensorWorkingBox("센서 불빛이 깜빡이고 있어요")
+            is IdentifyState.Failed -> SensorFailedBox(state.message, onRetry = onIdentify)
+        }
+    }
 }
 
 // BLE progress and result boxes have no Figma frame; they reuse the StatusBox style.
