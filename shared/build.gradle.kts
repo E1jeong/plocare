@@ -149,6 +149,9 @@ kotlin {
             implementation(libs.multiplatform.settings.test)
         }
         jvmTest.dependencies {
+            // Runs the real navigation host without a window
+            implementation(libs.compose.ui.test)
+            implementation(compose.desktop.currentOs)
             implementation(libs.cryptography.provider.jdk.bc)
         }
         // Sensor BLE check against a real board: connectedAndroidDeviceTest with the label PoP as runner argument

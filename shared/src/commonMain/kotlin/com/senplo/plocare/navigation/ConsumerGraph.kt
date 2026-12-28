@@ -32,6 +32,7 @@ import com.senplo.plocare.network.RegistrationProgress
 import com.senplo.plocare.network.serverFailureMessage
 import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
 import com.senplo.plocare.ui.consumer.ConsumerMainScreen
+import com.senplo.plocare.ui.consumer.DeviceLoadContent
 import com.senplo.plocare.ui.consumer.DeviceLoadState
 import com.senplo.plocare.ui.consumer.RemoteContent
 import com.senplo.plocare.ui.consumer.RemoteState
@@ -66,6 +67,8 @@ import kotlin.time.Duration.Companion.seconds
 internal const val CONSUMER_TAB_KEY = "consumerTab"
 internal const val CONSUMER_FILTER_IDS_KEY = "consumerFilterIds"
 internal const val CONSUMER_DEVICE_ID_KEY = "consumerDeviceId"
+
+internal const val PURIFIER_GONE_MESSAGE = "이 정수기를 찾을 수 없어요. 다른 휴대폰에서 지웠을 수 있어요."
 
 fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCareApi? = null) {
     composable<Route.ConsumerMain> { entry ->
@@ -118,7 +121,10 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
                 onBookVisit = { filterIds ->
                     if (devices.isNotEmpty()) {
                         // A purifier takes one open visit at a time, so an open one is shown instead of a new form.
-                        val open = visits?.valueOrNull?.openVisit(session.selectedDevice().id)
+                        val purifierId = session.selectedDevice().id
+                        // Keeps the choice, so a restored request never moves on to another purifier.
+                        session.select(purifierId)
+                        val open = visits?.valueOrNull?.openVisit(purifierId)
                         navController.navigate(
                             if (open == null) Route.VisitRequest(encodeVisitFilterIds(filterIds)) else Route.ReplacementHistory,
                         ) { launchSingleTop = true }
@@ -202,6 +208,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
     composable<Route.ContactAddress> { entry ->
         val session = navController.rememberConsumerSession(entry, api)
         val contact by session.account.contact.collectAsState()
+        session.ReadContact()
         val account = api?.sessions?.session?.collectAsState()?.value
         // The form keeps its first values, also when a save changes the contact while the screen leaves.
         var saved by remember(entry) { mutableStateOf(contact) }
@@ -265,6 +272,7 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
         val account = api?.sessions?.session?.collectAsState()?.value
         // The session ends before this screen leaves; keep the sample profile from flashing meanwhile.
         if (api != null && account == null) return@composable
+        session.ReadContact()
         val google = rememberGoogleAuthService()
         ProfileEditScreen(
             account = account,
@@ -312,7 +320,24 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
         val parent = remember(entry) { navController.getBackStackEntry<Route.ConsumerMain>() }
         val session = navController.rememberConsumerSession(entry, api)
         val contact by session.account.contact.collectAsState()
-        val snapshot = session.dashboardSnapshot() ?: return@composable
+        session.ReadDevices()
+        val devices by session.devices.collectAsState()
+        val selectedId by session.selectedId.collectAsState()
+        val loadState by session.loadState.collectAsState()
+        // Not the first purifier in place of a removed one: the request would be for another purifier.
+        val snapshot = session.snapshotOf(
+            if (selectedId.isEmpty()) devices.firstOrNull() else devices.find { it.id == selectedId },
+        )
+        if (snapshot == null) {
+            SupportPage(title = "방문 케어 예약", onBack = { navController.popBackStack() }) {
+                DeviceLoadContent(
+                    if (loadState == DeviceLoadState.Ready) DeviceLoadState.Failed(PURIFIER_GONE_MESSAGE) else loadState,
+                    onRetry = { session.refresh() },
+                )
+            }
+            return@composable
+        }
+        session.ReadContact()
         VisitRequestScreen(
             snapshot = snapshot,
             preselectedFilterIds = decodeVisitFilterIds(route.filterIds),
@@ -392,19 +417,35 @@ internal fun NavHostController.rememberConsumerSession(entry: NavBackStackEntry,
     }
 
 /**
- * The purifier with this [id], also when the list arrives later. Android can restore a screen above the main screen
- * after it ended the app; the main screen, which reads the list, is then not shown, so this reads it until it arrives.
- * A purifier that is not registered yet is in no list, so nothing is read for it.
+ * Reads the purifiers until they arrive. Android can restore a screen above the main screen after it ended the app;
+ * the main screen, which reads the list, is then not shown.
  */
 @Composable
-internal fun ConsumerDeviceSession.loadedDevice(id: String, retryAfter: Duration = 5.seconds): PurifierDevice? {
-    if (id == NEW_PURIFIER_ID) return null
+private fun ConsumerDeviceSession.ReadDevices(retryAfter: Duration = 5.seconds) {
     LaunchedEffect(this) {
         while (loadState.value != DeviceLoadState.Ready) {
             refresh()
             if (loadState.value != DeviceLoadState.Ready) delay(retryAfter)
         }
     }
+}
+
+/** Reads the contact for a restored screen, as [ReadDevices] does for the purifiers; a failure waits for the user. */
+@Composable
+private fun ConsumerDeviceSession.ReadContact() {
+    LaunchedEffect(this) {
+        if (account.contact.value !is RemoteState.Ready) account.loadContact()
+    }
+}
+
+/**
+ * The purifier with this [id], also when the list arrives later ([ReadDevices]).
+ * A purifier that is not registered yet is in no list, so nothing is read for it.
+ */
+@Composable
+internal fun ConsumerDeviceSession.loadedDevice(id: String, retryAfter: Duration = 5.seconds): PurifierDevice? {
+    if (id == NEW_PURIFIER_ID) return null
+    ReadDevices(retryAfter)
     val devices by devices.collectAsState()
     return devices.find { it.id == id }
 }
@@ -488,9 +529,13 @@ internal fun ConsumerDeviceSession.setupTarget(
 private fun ConsumerDeviceSession.dashboardSnapshot(): DashboardSnapshot? {
     val devices by devices.collectAsState()
     val selectedId by selectedId.collectAsState()
+    return snapshotOf(devices.find { it.id == selectedId } ?: devices.firstOrNull())
+}
+
+@Composable
+private fun ConsumerDeviceSession.snapshotOf(device: PurifierDevice?): DashboardSnapshot? {
     val now by now.collectAsState()
-    val selected = devices.find { it.id == selectedId } ?: devices.firstOrNull()
-    return remember(selected, now) {
-        selected?.let { buildDashboardSnapshot(it, now, timeZone) }
+    return remember(device, now) {
+        device?.let { buildDashboardSnapshot(it, now, timeZone) }
     }
 }

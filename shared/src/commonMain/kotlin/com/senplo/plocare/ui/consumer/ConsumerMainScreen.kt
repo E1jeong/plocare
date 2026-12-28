@@ -171,7 +171,7 @@ fun ConsumerMainScreen(
 
 /** First load of the server's purifiers; Figma has no frame for it. */
 @Composable
-private fun DeviceLoadContent(state: DeviceLoadState, onRetry: suspend () -> Unit) {
+internal fun DeviceLoadContent(state: DeviceLoadState, onRetry: suspend () -> Unit) {
     val scope = rememberCoroutineScope()
     var retrying by remember { mutableStateOf(false) }
     Column(
