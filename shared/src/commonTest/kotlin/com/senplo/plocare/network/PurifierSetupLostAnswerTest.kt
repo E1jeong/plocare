@@ -13,7 +13,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 private const val CREATE = "POST /v1/purifiers"
-private const val DELETE_FIRST = "DELETE /v1/purifiers/p1"
+private const val DELETE_FIRST = "DELETE /v1/purifiers/p1?if_no_sensor=true"
+private const val PLAIN_DELETE_FIRST = "DELETE /v1/purifiers/p1"
 
 private const val CATALOG = """[
  {"id":"a","maker_group":"major","maker_name":"제조사","model_name":"정수기 A","model_code":"A-1","variant_codes":["A-1W"],
@@ -42,6 +43,8 @@ class PurifierSetupLostAnswerTest {
         filters = listOf(PurifierSetupFilter(1, "세디먼트", FilterType.SEDIMENT, 1_500.0), PurifierSetupFilter(2, "기타", FilterType.UNSPECIFIED)),
     )
 
+    private fun deletions() = server.calls.filter { it.startsWith("DELETE") }
+
     private suspend fun loseAnswer(input: PurifierSetupInput, call: String = CREATE) {
         server.lostAnswers += call
         assertFailsWith<ApiException.Offline> { setup.save(null, input) }
@@ -53,7 +56,7 @@ class PurifierSetupLostAnswerTest {
         assertEquals("p1", setup.save(null, second))
         assertEquals("p1", purifiers.single.id)
         assertEquals(1, purifiers.keys.distinct().size)
-        assertFalse(DELETE_FIRST in server.calls)
+        assertEquals(emptyList(), deletions())
         assertEquals(updates, "PATCH /v1/purifiers/p1" in server.calls)
         assertEquals(RegistrationProgress(createdId = "p1"), progress)
     }
@@ -160,7 +163,8 @@ class PurifierSetupLostAnswerTest {
         assertEquals(listOf("p1", "p2"), purifiers.ids)
         assertNotEquals(purifiers.keys[1], purifiers.keys[2])
 
-        // The run registered p2 itself, so its own sensor does not keep it.
+        // The run made the claim for p2 itself, so its own sensor does not keep it.
+        setup.createClaim("p2")
         purifiers.addSensor("p2")
         assertEquals("p3", setup.save(null, fromCatalog.copy(modelCode = "B-2", catalog = catalog[1])))
         assertEquals(listOf("p1", "p3"), purifiers.ids)
@@ -212,6 +216,85 @@ class PurifierSetupLostAnswerTest {
         server.handler = answer
         assertEquals("p2", setup.save(null, other))
         assertEquals("p2", purifiers.single.id)
+    }
+
+    private val otherModel = fromCatalog.copy(modelCode = "B-2", catalog = catalog[1])
+
+    /** Another phone connects a sensor after this run last saw the purifier. */
+    @Test
+    fun aSensorConnectedMeanwhileKeepsThePurifierAndItIsNotDeletedLater() = runTest {
+        setup.save(null, fromCatalog)
+        purifiers.addSensor("p1")
+        // The new registration fails once after the refused deletion.
+        server.lostAnswers += CREATE
+        assertFailsWith<ApiException.Offline> { setup.save(null, otherModel) }
+        assertNull(progress.obsoleteId)
+        assertNotNull(progress.key)
+        assertEquals("p2", setup.save(null, otherModel))
+        assertEquals("p3", setup.save(null, fromCatalog))
+
+        assertEquals(listOf("p1", "p3"), purifiers.ids)
+        assertEquals(listOf(DELETE_FIRST, "DELETE /v1/purifiers/p2?if_no_sensor=true"), deletions())
+        assertEquals(3, purifiers.keys.distinct().size)
+        assertEquals(RegistrationProgress(createdId = "p3"), progress)
+    }
+
+    @Test
+    fun aPurifierThatIsGoneDoesNotStopTheNewRegistration() = runTest {
+        setup.save(null, fromCatalog)
+        purifiers.remove("p1")
+        assertEquals("p2", setup.save(null, otherModel))
+        assertEquals(listOf(DELETE_FIRST), deletions())
+        assertEquals("p2", purifiers.single.id)
+    }
+
+    /** The sensor can be the one that the user has just set up, so no duplicate is left. */
+    @Test
+    fun aPurifierWithAClaimOfThisRunIsDeletedWithItsSensor() = runTest {
+        setup.save(null, fromCatalog)
+        setup.createClaim("p1")
+        purifiers.addSensor("p1")
+        server.lostAnswers += PLAIN_DELETE_FIRST
+        assertFailsWith<ApiException.Offline> { setup.save(null, otherModel) }
+        assertEquals("p2", setup.save(null, otherModel))
+        assertEquals(listOf(PLAIN_DELETE_FIRST, PLAIN_DELETE_FIRST), deletions())
+        assertEquals("p2", purifiers.single.id)
+    }
+
+    /** The app does not know whose sensor it is, so it stays. */
+    @Test
+    fun aRestoredRunDeletesOnlyWithoutASensor() = runTest {
+        for (sensor in listOf(false, true)) {
+            val phone = FakeServer()
+            val stored = FakePurifiers(phone, CATALOG)
+            var saved = RegistrationProgress()
+            val before = PurifierSetup(phone.api) { saved = it }
+            before.save(null, fromCatalog)
+            before.createClaim("p1")
+            if (sensor) stored.addSensor("p1")
+            // The app ends while the deletion runs; it did not reach the server.
+            phone.offline = true
+            assertFailsWith<ApiException.Offline> { before.save(null, otherModel) }
+            phone.offline = false
+            assertEquals(RegistrationProgress(obsoleteId = "p1"), saved)
+
+            assertEquals("p2", PurifierSetup(phone.api, progress = saved) { saved = it }.save(null, otherModel))
+            assertEquals(listOf(DELETE_FIRST), phone.calls.filter { it.startsWith("DELETE") })
+            assertEquals(if (sensor) listOf("p1", "p2") else listOf("p2"), stored.ids)
+            assertEquals(RegistrationProgress(createdId = "p2"), saved)
+        }
+    }
+
+    /** A conflict of another kind is a failure, as before. */
+    @Test
+    fun anotherConflictStopsTheRegistration() = runTest {
+        setup.save(null, fromCatalog)
+        val answer = server.handler!!
+        server.handler = { call, body ->
+            if (call == DELETE_FIRST) Answer(409, """{"code":"something_else"}""") else answer(call, body)
+        }
+        assertFailsWith<ApiException.Status> { setup.save(null, otherModel) }
+        assertEquals(RegistrationProgress(obsoleteId = "p1"), progress)
     }
 
     /** The live server ignores the key until the backend is deployed. */

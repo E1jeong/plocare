@@ -32,12 +32,18 @@ internal class FakePurifiers(server: FakeServer, private val catalog: String, pr
         rows.getValue(id).fields += "devices" to json.parseToJsonElement("""[{"id":"d1","mac":"A1B2C3E0EFF4"}]""")
     }
 
+    /** Another phone deleted it. */
+    fun remove(id: String) {
+        rows -= id
+    }
+
     init {
         server.handler = ::answer
     }
 
     private fun answer(call: String, body: String): Answer? {
-        val (method, path) = call.split(' ')
+        val method = call.substringBefore(' ')
+        val path = call.substringAfter(' ').substringBefore('?')
         if (path == "/v1/catalog/models") return Answer(200, catalog)
         if (path == "/v1/purifiers") {
             return if (method == "GET") {
@@ -46,11 +52,16 @@ internal class FakePurifiers(server: FakeServer, private val catalog: String, pr
                 Answer(201, create(json.parseToJsonElement(body).jsonObject).toString())
             }
         }
+        if (path == "/v1/devices/claims") {
+            return Answer(201, """{"claim_id":"c1","claim_token":"claim","expires_at":1}""")
+        }
         val id = path.removePrefix("/v1/purifiers/").substringBefore('/')
         val row = rows[id] ?: return Answer(404)
         return when {
             path.endsWith("/usage") -> Answer(200, USAGE)
             path.endsWith("/replacements") -> Answer(200, "[]")
+            method == "DELETE" && "if_no_sensor=true" in call && row.fields.getValue("devices").jsonArray.isNotEmpty() ->
+                Answer(409, """{"statusCode":409,"error":"Conflict","message":"x","code":"purifier_has_sensor"}""")
             method == "DELETE" -> Answer(204).also { rows -= id }
             method == "PATCH" -> {
                 row.fields += json.parseToJsonElement(body).jsonObject - "filters"

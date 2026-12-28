@@ -25,7 +25,7 @@ internal class HeldRequest {
     val release = CompletableDeferred<Unit>()
 }
 
-/** Scripted server: answers by `METHOD /path` and records what it was sent. */
+/** Scripted server: answers by `METHOD /path?query` and records what it was sent. */
 internal class FakeServer(settings: Settings = MapSettings(), signedIn: Boolean = true) {
     val answers = mutableMapOf<String, ArrayDeque<Answer>>()
     val calls = mutableListOf<String>()
@@ -55,7 +55,7 @@ internal class FakeServer(settings: Settings = MapSettings(), signedIn: Boolean 
             MockEngine { request ->
                 gate?.join()
                 if (offline) throw IllegalStateException("no route to host")
-                val key = "${request.method.value} ${request.url.encodedPath}"
+                val key = "${request.method.value} ${request.url.encodedPathAndQuery}"
                 callsLock.withLock { calls += key }
                 beforeAnswer?.invoke(key)
                 lastAuthorization = request.headers[HttpHeaders.Authorization]

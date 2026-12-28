@@ -29,6 +29,9 @@ sealed class ApiException(message: String, cause: Throwable? = null) : Exception
     class Unexpected(cause: Throwable) : ApiException("Unreadable server answer", cause)
 }
 
+/** Reason of the `409` to a conditional deletion. */
+internal const val PURIFIER_HAS_SENSOR = "purifier_has_sensor"
+
 /**
  * App routes of `plocare-backend`; the contract is its `openapi.json`. A `401` on a signed-in call clears the
  * session, which sends the app back to the login screen.
@@ -75,8 +78,9 @@ class PloCareApi(
     suspend fun updatePurifier(id: String, request: UpdatePurifierRequest): PurifierResponse =
         authorized(HttpMethod.Patch, "/v1/purifiers/$id", request).read()
 
-    suspend fun deletePurifier(id: String) {
-        authorized(HttpMethod.Delete, "/v1/purifiers/$id")
+    /** With [ifNoSensor] a purifier with a sensor stays, and the server answers `409` with [PURIFIER_HAS_SENSOR]. */
+    suspend fun deletePurifier(id: String, ifNoSensor: Boolean = false) {
+        authorized(HttpMethod.Delete, "/v1/purifiers/$id" + if (ifNoSensor) "?if_no_sensor=true" else "")
     }
 
     suspend fun usage(purifierId: String): PurifierUsageResponse =

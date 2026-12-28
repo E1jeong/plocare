@@ -72,6 +72,9 @@ class PurifierSetup(
         }
     private var created: Created? = null
 
+    /** Purifiers that this run got a claim for; their sensor can be the user's own from this run. */
+    private val claimed = mutableSetOf<String>()
+
     /** [inUse]: it had a sensor before this run set one up, e.g. from another phone, so it is never deleted. */
     private data class Created(val id: String, val input: PurifierSetupInput, val inUse: Boolean)
 
@@ -79,7 +82,8 @@ class PurifierSetup(
      * Registers the purifier, or updates [purifierId] when it exists, and returns its ID. The server cannot
      * change a model, so going back to another model in the same wizard run replaces the purifier that the run
      * registered; that purifier has no sensor or usage yet. So do another management type of a catalog model and
-     * another start day, because the server sets the filters only when it registers the purifier.
+     * another start day, because the server sets the filters only when it registers the purifier. When another phone
+     * connected a sensor to that purifier meanwhile, it stays, as one that was in use from the start.
      *
      * A registration whose answer was lost is repeated with the same key. The server then returns the purifier it
      * already has, and the same rules apply when the answers changed meanwhile.
@@ -111,7 +115,7 @@ class PurifierSetup(
             }
             progress = RegistrationProgress(obsoleteId = purifier.id.takeUnless { inUse })
         }
-        progress.obsoleteId?.let { deleteIfPresent(it) }
+        progress.obsoleteId?.let { deleteUnlessInUse(it) }
         // Always a new key: the one of a deleted purifier must not come back.
         val key = Uuid.random().toString()
         progress = RegistrationProgress(key = key)
@@ -124,16 +128,21 @@ class PurifierSetup(
         return id
     }
 
-    /** The answer to an earlier deletion can be lost, too. */
-    private suspend fun deleteIfPresent(id: String) {
+    /**
+     * Returns also when the purifier is gone, because the answer to an earlier deletion can be lost, and when it stays
+     * because another phone connected a sensor. An earlier start of the wizard can have made a claim too, but that is
+     * unknown here, so the sensor counts as another phone's.
+     */
+    private suspend fun deleteUnlessInUse(id: String) {
         try {
-            api.deletePurifier(id)
+            api.deletePurifier(id, ifNoSensor = id !in claimed)
         } catch (e: ApiException.Status) {
-            if (e.code != NOT_FOUND) throw e
+            if (e.code != NOT_FOUND && e.reason != PURIFIER_HAS_SENSOR) throw e
         }
     }
 
-    suspend fun createClaim(purifierId: String): CreateClaimResponse = api.createClaim(purifierId)
+    suspend fun createClaim(purifierId: String): CreateClaimResponse =
+        api.createClaim(purifierId).also { claimed += purifierId }
 
     /** Waits until the sensor has used the claim; throws [SensorRegistrationException] when it does not. */
     suspend fun awaitRegistration(claimId: String) {

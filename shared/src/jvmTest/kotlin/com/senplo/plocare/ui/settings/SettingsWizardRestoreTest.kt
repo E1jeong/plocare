@@ -231,7 +231,7 @@ class SettingsWizardRestoreTest {
         assertEquals("p2", phone.save())
         assertEquals(2, phone.creations)
         assertFalse("PATCH /v1/purifiers/p1" in phone.server.calls)
-        assertFalse("DELETE /v1/purifiers/p1" in phone.server.calls)
+        assertFalse(phone.server.calls.any { it.startsWith("DELETE") })
 
         phone.server.on("GET /v1/purifiers", Answer(200, "[${purifier("p2")}]"))
         phone.server.on("GET /v1/purifiers/p2/usage", Answer(200, USAGE))
@@ -283,7 +283,7 @@ class SettingsWizardRestoreTest {
 
     @Test
     fun aFailedReplacementForgetsTheDeletedPurifier() = afterRegistration { phone ->
-        phone.server.on("DELETE /v1/purifiers/p1", Answer(204))
+        phone.server.on("DELETE /v1/purifiers/p1?if_no_sensor=true", Answer(204))
         phone.server.on("POST /v1/purifiers", Answer(503))
         phone.finish("B-2")
         assertFailsWith<ApiException> { phone.save() }
@@ -383,7 +383,7 @@ class SettingsWizardRestoreTest {
     @Test
     fun aRestoreAfterALostDeletionRegistersOnePurifierWithANewKey() = afterLostAnswer { phone, purifiers ->
         phone.finish("B-2")
-        phone.server.lostAnswers += "DELETE /v1/purifiers/p1"
+        phone.server.lostAnswers += "DELETE /v1/purifiers/p1?if_no_sensor=true"
         assertFailsWith<ApiException.Offline> { phone.save() }
         assertEquals(emptyList(), purifiers.ids)
 

@@ -393,7 +393,7 @@ class PloCareApiTest {
         val server = FakeServer()
         server.on("POST /v1/purifiers", Answer(201, PURIFIER), Answer(201, PURIFIER.replace("\"p1\"", "\"p2\"")))
         server.on("PATCH /v1/purifiers/p1", Answer(200, PURIFIER))
-        server.on("DELETE /v1/purifiers/p1", Answer(204))
+        server.on("DELETE /v1/purifiers/p1?if_no_sensor=true", Answer(204))
         val setup = PurifierSetup(server.api)
 
         assertEquals("p1", setup.save(null, input))
@@ -410,7 +410,7 @@ class PloCareApiTest {
         assertEquals("""{"management_type":"visit_2m","prv_pressure_ckgf_cm2":300}""", server.bodies["PATCH /v1/purifiers/p1"])
 
         assertEquals("p2", setup.save(null, input.copy(modelCode = "B-200")))
-        assertEquals(1, server.calls.count { it == "DELETE /v1/purifiers/p1" })
+        assertEquals(1, server.calls.count { it == "DELETE /v1/purifiers/p1?if_no_sensor=true" })
 
         // The server picks the filters of a catalog model only when it registers the purifier.
         server.on("POST /v1/purifiers", Answer(201, PURIFIER))
@@ -418,10 +418,10 @@ class PloCareApiTest {
         catalogSetup.save(null, input.copy(filters = null))
         assertTrue("filters" !in server.bodies.getValue("POST /v1/purifiers"))
         catalogSetup.save(null, input.copy(filters = null, managementType = ManagementType.SELF))
-        assertEquals(2, server.calls.count { it == "DELETE /v1/purifiers/p1" })
+        assertEquals(2, server.calls.count { it == "DELETE /v1/purifiers/p1?if_no_sensor=true" })
         // It sets the start day of the filters only then, too.
         catalogSetup.save(null, input.copy(filters = null, managementType = ManagementType.SELF, installedOn = LocalDate(2026, 10, 3)))
-        assertEquals(3, server.calls.count { it == "DELETE /v1/purifiers/p1" })
+        assertEquals(3, server.calls.count { it == "DELETE /v1/purifiers/p1?if_no_sensor=true" })
         assertTrue("\"installed_on\":\"2026-10-03\"" in server.bodies.getValue("POST /v1/purifiers"))
         PurifierSetup(server.api).save("p1", input.copy(newCycles = mapOf("f1" to 6, "f2" to null)))
         assertEquals(
