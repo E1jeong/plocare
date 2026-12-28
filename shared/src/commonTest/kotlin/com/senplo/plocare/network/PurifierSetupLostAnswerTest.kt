@@ -129,9 +129,9 @@ class PurifierSetupLostAnswerTest {
     }
 
     @Test
-    fun aPressureTakenBackReplacesThePurifier() = runTest {
-        replaces(fromCatalog, fromCatalog.copy(pressureKgf = null))
-        assertNull(purifiers.single.prvPressureCkgfCm2)
+    fun anEmptyPressureIsNoDifference() = runTest {
+        keeps(fromCatalog, fromCatalog.copy(pressureKgf = null), updates = false)
+        assertEquals(200, purifiers.single.prvPressureCkgfCm2)
     }
 
     /** Its deletion could not be undone. */
@@ -146,6 +146,24 @@ class PurifierSetupLostAnswerTest {
         assertEquals(purifiers.keys[0], purifiers.keys[1])
         assertNotEquals(purifiers.keys[1], purifiers.keys[2])
         assertEquals(RegistrationProgress(createdId = "p2"), progress)
+    }
+
+    /** The user goes back after the repeat found the purifier in use; an update in between does not forget that. */
+    @Test
+    fun aKeptPurifierWithASensorStaysWhenTheAnswersChangeLater() = runTest {
+        loseAnswer(fromCatalog)
+        purifiers.addSensor("p1")
+        assertEquals("p1", setup.save(null, fromCatalog))
+        assertEquals("p1", setup.save(null, fromCatalog.copy(pressureKgf = 3.0)))
+        assertEquals("p2", setup.save(null, fromCatalog.copy(installedOn = LocalDate(2026, 10, 3))))
+        assertFalse(server.calls.any { it.startsWith("DELETE") })
+        assertEquals(listOf("p1", "p2"), purifiers.ids)
+        assertNotEquals(purifiers.keys[1], purifiers.keys[2])
+
+        // The run registered p2 itself, so its own sensor does not keep it.
+        purifiers.addSensor("p2")
+        assertEquals("p3", setup.save(null, fromCatalog.copy(modelCode = "B-2", catalog = catalog[1])))
+        assertEquals(listOf("p1", "p3"), purifiers.ids)
     }
 
     @Test

@@ -70,7 +70,10 @@ class PurifierSetup(
             field = value
             onProgress(value)
         }
-    private var created: Pair<String, PurifierSetupInput>? = null
+    private var created: Created? = null
+
+    /** [inUse]: it had a sensor before this run set one up, e.g. from another phone, so it is never deleted. */
+    private data class Created(val id: String, val input: PurifierSetupInput, val inUse: Boolean)
 
     /**
      * Registers the purifier, or updates [purifierId] when it exists, and returns its ID. The server cannot
@@ -86,27 +89,27 @@ class PurifierSetup(
             update(purifierId, input)
             return purifierId
         }
-        created?.let { (id, earlier) ->
+        created?.let { (id, earlier, inUse) ->
             val sameFilters = earlier.modelCode == input.modelCode && earlier.filters == input.filters &&
                 earlier.installedOn == input.installedOn &&
                 (input.filters != null || earlier.managementType == input.managementType)
             if (sameFilters) {
                 if (earlier != input) update(id, input)
-                created = id to input
+                created = Created(id, input, inUse)
                 return id
             }
             created = null
-            progress = RegistrationProgress(obsoleteId = id)
+            progress = RegistrationProgress(obsoleteId = id.takeUnless { inUse })
         }
         progress.key?.let { key ->
             val purifier = api.createPurifier(input.toRequest(key))
+            val inUse = purifier.devices.isNotEmpty()
             if (purifier.canBecome(input)) {
                 // The key stays until the update worked, so a retry compares again.
                 if (purifier.needsUpdate(input)) update(purifier.id, input)
-                return registered(purifier.id, input)
+                return registered(purifier.id, input, inUse)
             }
-            // One with a sensor is in use, e.g. set up on another phone meanwhile, so it stays.
-            progress = RegistrationProgress(obsoleteId = purifier.id.takeIf { purifier.devices.isEmpty() })
+            progress = RegistrationProgress(obsoleteId = purifier.id.takeUnless { inUse })
         }
         progress.obsoleteId?.let { deleteIfPresent(it) }
         // Always a new key: the one of a deleted purifier must not come back.
@@ -115,8 +118,8 @@ class PurifierSetup(
         return registered(api.createPurifier(input.toRequest(key)).id, input)
     }
 
-    private fun registered(id: String, input: PurifierSetupInput): String {
-        created = id to input
+    private fun registered(id: String, input: PurifierSetupInput, inUse: Boolean = false): String {
+        created = Created(id, input, inUse)
         progress = RegistrationProgress(createdId = id)
         return id
     }
@@ -193,10 +196,10 @@ private fun PurifierResponse.canBecome(input: PurifierSetupInput): Boolean {
         ?.map { PurifierSetupFilter(it.stage, it.name, it.filterType, it.ratedCapacityL, it.cycleMonths) }
     val current = filters.map { FilterInput(it.stage, it.name, it.filterType, it.cycleMonths, it.ratedCapacityMl) }
     return sameModel && current == wanted?.map { it.toApi() } && installedOn == input.installedOn &&
-        (input.filters != null || managementType == input.managementType.toApi()) &&
-        // An update cannot clear the pressure.
-        (input.pressureKgf != null || prvPressureCkgfCm2 == null)
+        (input.filters != null || managementType == input.managementType.toApi())
 }
 
+/** An empty pressure is no difference; an update leaves it out. */
 private fun PurifierResponse.needsUpdate(input: PurifierSetupInput): Boolean =
-    managementType != input.managementType.toApi() || prvPressureCkgfCm2 != input.pressureKgf?.let(::prvPressureCkgf)
+    managementType != input.managementType.toApi() ||
+        (input.pressureKgf != null && prvPressureCkgfCm2 != prvPressureCkgf(input.pressureKgf))
