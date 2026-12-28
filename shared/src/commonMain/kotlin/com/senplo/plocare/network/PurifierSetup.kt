@@ -41,6 +41,8 @@ class PurifierSetup(
     private val api: PloCareApi,
     private val registrationTimeout: Duration = 60.seconds,
     private val pollInterval: Duration = 3.seconds,
+    /** Gets the ID of each purifier this registers, as soon as the server answered. */
+    private val onCreated: (purifierId: String) -> Unit = {},
 ) {
     private var created: Pair<String, PurifierSetupInput>? = null
 
@@ -86,6 +88,7 @@ class PurifierSetup(
             ),
         ).id
         created = id to input
+        onCreated(id)
         return id
     }
 

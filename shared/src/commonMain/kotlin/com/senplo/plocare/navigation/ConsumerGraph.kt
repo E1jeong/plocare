@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -26,6 +27,7 @@ import com.senplo.plocare.ui.consumer.AccountServer
 import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.PloCareApi
 import com.senplo.plocare.network.PurifierServer
+import com.senplo.plocare.network.PurifierSetup
 import com.senplo.plocare.network.serverFailureMessage
 import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
 import com.senplo.plocare.ui.consumer.ConsumerMainScreen
@@ -404,6 +406,53 @@ internal fun ConsumerDeviceSession.loadedDevice(id: String, retryAfter: Duration
     }
     val devices by devices.collectAsState()
     return devices.find { it.id == id }
+}
+
+/** What the settings wizard works on: [context] names the purifier, [purifier] is it as the server has it. */
+internal class SetupTarget(
+    val context: Route.DeviceSettings,
+    val purifier: PurifierDevice?,
+    val load: DeviceLoadState,
+    val server: PurifierSetup,
+)
+
+/**
+ * The target of the wizard at [route]. A new purifier gets its ID while the wizard runs. When the wizard starts again
+ * after that (Android restored it, the phone was rotated, or the flow test closed), it goes on with that purifier
+ * instead of registering another one. When the server no longer lists it for this account, the wizard is for a new one.
+ */
+@Composable
+internal fun ConsumerDeviceSession.setupTarget(
+    route: Route.DeviceSettings,
+    api: PloCareApi,
+    retryAfter: Duration = 5.seconds,
+): SetupTarget {
+    var createdId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Only a purifier of an earlier start: in the same run another model can still replace it (PurifierSetup.save).
+    val earlierId = remember { createdId }
+    val server = remember(this) { PurifierSetup(api, onCreated = { createdId = it }) }
+    val load by loadState.collectAsState()
+    if (earlierId == null) return SetupTarget(route, loadedDevice(route.deviceId, retryAfter), load, server)
+
+    // The list can be from before the registration, so it does not count until it is read again.
+    var listRead by remember { mutableStateOf(false) }
+    LaunchedEffect(this) {
+        refresh()
+        listRead = true
+    }
+    val purifier = if (listRead) loadedDevice(earlierId, retryAfter) else null
+    if (listRead && load == DeviceLoadState.Ready && purifier == null) return SetupTarget(route, null, load, server)
+    return SetupTarget(
+        // The registered purifier has its model. The wizard would show the ID in place of a missing name.
+        context = route.copy(
+            deviceId = earlierId,
+            deviceNickname = route.deviceNickname.ifBlank { "새 정수기" },
+            modelCode = "",
+        ),
+        purifier = purifier,
+        load = if (listRead) load else DeviceLoadState.Loading,
+        server = server,
+    )
 }
 
 /** Null when no purifier is registered. */

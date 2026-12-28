@@ -4,15 +4,12 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.remember
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.senplo.plocare.network.PloCareApi
-import com.senplo.plocare.network.PurifierSetup
 import com.senplo.plocare.network.toRequest
 import com.senplo.plocare.ui.consumer.DeviceLoadState
 import com.senplo.plocare.ui.login.LoginScreen
@@ -121,26 +118,28 @@ fun PloCareNavHost(
             } else {
                 null
             }
+            val target = if (session != null && api != null) session.setupTarget(route, api) else null
+            val context = target?.context ?: route
             PloCareTheme(audience = audience) {
                 SettingsWizardScreen(
-                    context = route,
+                    context = context,
                     onBack = { navController.popBackStack() },
                     onFinished = { purifierId ->
                         if (purifierId != null) session?.selectAfterRefresh(purifierId)
                         navController.popBackStack()
                     },
-                    server = remember(session) { if (session != null && api != null) PurifierSetup(api) else null },
-                    purifier = session?.loadedDevice(route.deviceId),
-                    purifierLoad = session?.loadState?.collectAsState()?.value ?: DeviceLoadState.Ready,
+                    server = target?.server,
+                    purifier = target?.purifier,
+                    purifierLoad = target?.load ?: DeviceLoadState.Ready,
                     onRetryPurifier = { session?.refresh() },
                     catalog = session?.catalog,
                     onOpenFlowTest = { deviceTitle ->
                         navController.navigate(
                             Route.FlowTest(
                                 audience = route.audience,
-                                settingsKey = route.settingsKey,
+                                settingsKey = context.settingsKey,
                                 deviceTitle = deviceTitle,
-                                purifierId = route.deviceId,
+                                purifierId = context.deviceId,
                             ),
                         ) {
                             launchSingleTop = true

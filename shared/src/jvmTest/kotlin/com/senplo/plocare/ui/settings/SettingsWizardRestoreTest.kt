@@ -1,0 +1,234 @@
+package com.senplo.plocare.ui.settings
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
+import androidx.lifecycle.SavedStateHandle
+import com.senplo.plocare.domain.filter.ManagementType
+import com.senplo.plocare.navigation.NEW_PURIFIER_ID
+import com.senplo.plocare.navigation.Route
+import com.senplo.plocare.navigation.SetupTarget
+import com.senplo.plocare.navigation.setupTarget
+import com.senplo.plocare.network.Answer
+import com.senplo.plocare.network.FakeServer
+import com.senplo.plocare.network.PurifierServer
+import com.senplo.plocare.sensor.SensorLabel
+import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
+import com.senplo.plocare.ui.consumer.DeviceLoadState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+
+/** The wizard for a new purifier starts again after step 4 registered it (WIZ-03). */
+class SettingsWizardRestoreTest {
+    private val connect = SensorRequest.Connect(SensorLabel("SENPLO_E0EFF4", "abcd1234"))
+
+    private class Phone(private val scope: CoroutineScope) {
+        val server = FakeServer().apply {
+            on("GET /v1/purifiers", Answer(200, "[]"))
+            on("GET /v1/purifiers/p1/usage", Answer(200, USAGE))
+            on("GET /v1/purifiers/p1/replacements", Answer(200, "[]"))
+            on("GET /v1/catalog/models", Answer(200, CATALOG))
+            on("POST /v1/purifiers", Answer(201, purifier("p1")), Answer(201, purifier("p2")))
+            on("PATCH /v1/purifiers/p1", Answer(200, purifier("p1")))
+        }
+        val creations get() = server.calls.count { it == "POST /v1/purifiers" }
+        private var saved: Map<String, List<Any?>> = emptyMap()
+        private lateinit var registry: SaveableStateRegistry
+        private var host: ComposeHost? = null
+        private var session = newSession()
+        lateinit var target: SetupTarget
+        lateinit var state: MutableState<SettingsDraft>
+        var awaits = false
+
+        private fun newSession() = ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api))
+
+        /** The list the main screen read before it opened the wizard. */
+        suspend fun openWizard() {
+            session.refresh()
+            show()
+        }
+
+        private suspend fun show() {
+            registry = SaveableStateRegistry(saved) { true }
+            var shown = false
+            host = ComposeHost(scope).apply {
+                setContent {
+                    CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
+                        target = session.setupTarget(ROUTE, server.api, 20.milliseconds)
+                        state = rememberSettingsDraft(
+                            serverSettingsDraft(target.purifier, target.context.modelCode),
+                            target.purifier,
+                            session.catalog,
+                            20.milliseconds,
+                        )
+                        awaits = state.value.awaitsPurifier(target.context.deviceId, target.purifier, target.load)
+                        shown = true
+                    }
+                }
+            }
+            until { shown }
+        }
+
+        /** [appEnded] is false when only the screen starts again: a rotation, or back from the flow test. */
+        suspend fun restore(appEnded: Boolean = true) {
+            saved = registry.performSave()
+            close()
+            if (appEnded) session = newSession()
+            show()
+        }
+
+        suspend fun ready() {
+            until { !awaits && session.catalog!!.state.value is ModelCatalogStore.State.Ready }
+            delay(50)
+        }
+
+        /** The server part of step 4, as `SettingsWizard` runs it. */
+        suspend fun save(): String {
+            val existing = target.context.deviceId.takeIf { it != NEW_PURIFIER_ID }
+            return target.server.save(existing, assertNotNull(state.value.setupInput(target.context.deviceNickname)))
+        }
+
+        fun choose(code: String): SensorRequest.Model {
+            val models = (session.catalog!!.state.value as ModelCatalogStore.State.Ready).models
+            return manualModelRequest(catalogModelChoice(models.single { it.modelCode == code }))
+        }
+
+        fun close() {
+            host?.close()
+            host = null
+        }
+    }
+
+    private fun afterRegistration(block: suspend CoroutineScope.(Phone) -> Unit): Unit = runBlocking {
+        val phone = Phone(this)
+        try {
+            phone.openWizard()
+            phone.ready()
+            phone.finish("A-1")
+            assertEquals("p1", phone.save())
+            assertEquals(1, phone.creations)
+            phone.server.on("GET /v1/purifiers", Answer(200, "[${purifier("p1")}]"))
+            block(phone)
+        } finally {
+            phone.close()
+        }
+    }
+
+    /** What the user does up to step 4. */
+    private fun Phone.finish(model: String, management: ManagementType = ManagementType.SELF) {
+        state.value = state.value.accept(connect).accept(choose(model)).copy(management = management)
+    }
+
+    @Test
+    fun aRestoredWizardGoesOnWithThePurifierItRegistered() = afterRegistration { phone ->
+        phone.restore()
+        phone.ready()
+        phone.finish("A-1")
+        assertEquals("p1", phone.save())
+        assertEquals(1, phone.creations)
+    }
+
+    @Test
+    fun theSameHoldsWhenOnlyTheScreenStartsAgain() = afterRegistration { phone ->
+        phone.restore(appEnded = false)
+        phone.ready()
+        phone.finish("A-1")
+        assertEquals("p1", phone.save())
+        assertEquals(1, phone.creations)
+    }
+
+    @Test
+    fun theSensorStepsWaitForTheRegisteredPurifier() {
+        for (appEnded in listOf(true, false)) afterRegistration { phone ->
+            phone.server.offline = true
+            phone.restore(appEnded)
+            assertTrue(phone.awaits)
+            until { phone.target.load is DeviceLoadState.Failed }
+            assertTrue(phone.awaits)
+
+            phone.server.offline = false
+            phone.ready()
+            assertEquals("p1", phone.state.value.purifier?.id)
+        }
+    }
+
+    @Test
+    fun changedAnswersUpdateTheRegisteredPurifierAndAnotherModelIsRefused() = afterRegistration { phone ->
+        phone.restore()
+        phone.ready()
+        assertTrue(phone.state.value.isOtherModel(phone.choose("B-2")))
+        assertFalse(phone.state.value.asksLastReplacement)
+
+        phone.finish("A-1", ManagementType.VISIT_4M)
+        assertEquals("p1", phone.save())
+        assertEquals(1, phone.creations)
+        val body = phone.server.bodies.getValue("PATCH /v1/purifiers/p1")
+        assertTrue(""""management_type":"visit_4m"""" in body && """"cycle_months":4""" in body, body)
+    }
+
+    /** The server lists only the purifiers of the signed-in account, so another account looks the same. */
+    @Test
+    fun aDeletedPurifierIsRegisteredAgainAndThatOneIsKept() = afterRegistration { phone ->
+        phone.server.on("GET /v1/purifiers", Answer(200, "[]"))
+        phone.restore()
+        phone.ready()
+        assertNull(phone.state.value.fixedModelCode)
+        phone.finish("B-2")
+        assertEquals("p2", phone.save())
+        assertEquals(2, phone.creations)
+        assertFalse("PATCH /v1/purifiers/p1" in phone.server.calls)
+        assertFalse("DELETE /v1/purifiers/p1" in phone.server.calls)
+
+        phone.server.on("GET /v1/purifiers", Answer(200, "[${purifier("p2")}]"))
+        phone.server.on("GET /v1/purifiers/p2/usage", Answer(200, USAGE))
+        phone.server.on("GET /v1/purifiers/p2/replacements", Answer(200, "[]"))
+        phone.server.on("PATCH /v1/purifiers/p2", Answer(200, purifier("p2")))
+        phone.restore()
+        phone.ready()
+        phone.finish("A-1")
+        assertEquals("p2", phone.save())
+        assertEquals(2, phone.creations)
+    }
+
+    @Test
+    fun aWizardThatRegisteredNothingStaysNewAfterARestore() = runBlocking {
+        val phone = Phone(this)
+        try {
+            phone.openWizard()
+            phone.restore()
+            phone.ready()
+            assertEquals(ROUTE, phone.target.context)
+            assertEquals("A-1", phone.state.value.plannedModel?.code)
+        } finally {
+            phone.close()
+        }
+    }
+}
+
+private val ROUTE = Route.DeviceSettings.consumer(NEW_PURIFIER_ID, "주방", "A-1")
+
+private fun purifier(id: String) = """{"id":"$id","nickname":"주방","model_code":"A-1","catalog_model_id":"a",
+ "filtration_type":"direct","management_type":"self","prv_pressure_ckgf_cm2":200,"household_size":null,"address":null,
+ "installed_on":"2026-12-01","filters":[{"id":"f1","stage":1,"name":"세디먼트","filter_type":"sediment","cycle_months":6,
+ "rated_capacity_ml":null,"baseline_ml":0,"installed_on":"2026-12-01"}],"devices":[],"created_at":1797300000}"""
+
+private const val USAGE = """{"purifier_id":"p1","total_ml":0,"today_ml":0,"daily_avg_ml":0,"recent_daily":[],
+ "last_seen_at":null,"filters":[]}"""
+
+private const val CATALOG = """[
+ {"id":"a","maker_group":"major","maker_name":"제조사","model_name":"정수기 A","model_code":"A-1","variant_codes":[],
+  "filtration_type":"direct","presets":[
+   {"management_type":"self","filters":[{"stage":1,"name":"세디먼트","filter_type":"sediment","cycle_months":6,"rated_capacity_ml":null}]},
+   {"management_type":"visit_4m","filters":[{"stage":1,"name":"세디먼트","filter_type":"sediment","cycle_months":4,"rated_capacity_ml":null}]}]},
+ {"id":"b","maker_group":"major","maker_name":"제조사","model_name":"정수기 B","model_code":"B-2","variant_codes":[],
+  "filtration_type":"direct","presets":[
+   {"management_type":"self","filters":[{"stage":1,"name":"세디먼트","filter_type":"sediment","cycle_months":6,"rated_capacity_ml":null}]}]}]"""
