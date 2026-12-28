@@ -148,6 +148,8 @@ data class PurifierDevice(
     val todayUsageL: Double? = null,
     /** Sensors that the server registered for this purifier. */
     val sensors: List<PurifierSensor> = emptyList(),
+    /** Days without a draw, set only when the server decides that the user should check the sensor. */
+    val noDrawDays: Int? = null,
 ) {
     val hasRegisteredSensor: Boolean get() = sensors.isNotEmpty()
 

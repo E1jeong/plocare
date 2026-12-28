@@ -3,6 +3,7 @@ package com.senplo.plocare.ui.consumer.dashboard
 import com.senplo.plocare.domain.filter.DashboardSnapshot
 import com.senplo.plocare.domain.filter.FilterLifeCalculator
 import com.senplo.plocare.domain.filter.FilterSnapshot
+import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.ui.consumer.filtercare.dDayBadge
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
@@ -126,6 +127,13 @@ internal fun replacementBanner(snapshot: DashboardSnapshot): ReplacementBannerCo
         purchaseHint = purchaseHint,
     )
 }
+
+internal const val SENSOR_CHECK_TITLE = "센서 부착을 확인해 주세요"
+
+/** Body of the sensor check card, or null without the card. The server alone decides when it applies. */
+internal fun sensorCheckMessage(device: PurifierDevice): String? =
+    device.noDrawDays?.takeIf { device.hasRegisteredSensor }
+        ?.let { "${it}일 동안 물 사용이 감지되지 않았어요. 센서가 떨어지지 않았는지 확인해 주세요." }
 
 internal data class ReplacementForecastCopy(
     val filterId: String,

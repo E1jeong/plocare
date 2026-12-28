@@ -129,6 +129,21 @@ class PloCareApiTest {
         assertEquals(ReplacementSource.SELF, device.replacementHistory.single().source)
     }
 
+    @Test
+    fun daysWithoutADrawComeOnlyFromTheServer() = runTest {
+        val server = FakeServer()
+        server.on("GET /v1/purifiers", Answer(200, "[$PURIFIER]"))
+        server.on("GET /v1/purifiers/p1/replacements", Answer(200, "[]"))
+        fun usage(noDrawDays: String) = Answer(200, USAGE.replace("\"filters\":[]", "\"filters\":[],\"no_draw_days\":$noDrawDays"))
+        // The last answer is from a server without the field.
+        server.on("GET /v1/purifiers/p1/usage", usage("5"), usage("null"), Answer(200, USAGE))
+        val purifiers = PurifierServer(server.api)
+
+        assertEquals(5, purifiers.load().single().noDrawDays)
+        assertNull(purifiers.load().single().noDrawDays)
+        assertNull(purifiers.load().single().noDrawDays)
+    }
+
     /** WIZ-05: an automatic and a manual retry overlap, and the one that fails ends last. */
     @Test
     fun lateFailedReadKeepsTheResultOfASuccessfulOne() = runTest {

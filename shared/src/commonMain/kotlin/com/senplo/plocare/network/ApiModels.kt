@@ -166,6 +166,8 @@ data class PurifierUsageResponse(
     @SerialName("daily_avg_ml") val dailyAvgMl: Long,
     @SerialName("recent_daily") val recentDaily: List<DailyUsageResponse>,
     @SerialName("last_seen_at") val lastSeenAt: Long?,
+    /** Full days without a draw when the server wants the sensor checked; null, or left out by an older server, otherwise. */
+    @SerialName("no_draw_days") val noDrawDays: Int? = null,
 )
 
 @Serializable

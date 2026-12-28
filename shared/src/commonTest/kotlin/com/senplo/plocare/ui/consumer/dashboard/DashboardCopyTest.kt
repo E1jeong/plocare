@@ -3,6 +3,7 @@ package com.senplo.plocare.ui.consumer.dashboard
 import com.senplo.plocare.domain.filter.DashboardFixtures
 import com.senplo.plocare.domain.filter.FilterColorLevel
 import com.senplo.plocare.domain.filter.FilterSnapshot
+import com.senplo.plocare.domain.filter.PurifierSensor
 import com.senplo.plocare.domain.filter.buildDashboardSnapshot
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -92,6 +93,20 @@ class DashboardCopyTest {
 
         val cycleOnly = assertNotNull(replacementBanner(snapshotWith(sampleFilter(rated = 0.0, days = 5))))
         assertNull(cycleOnly.remainingLabel)
+    }
+
+    @Test
+    fun sensorCheckNeedsASensorAndTheServersDays() {
+        val sample = DashboardFixtures.kitchenPurifier(today, now)
+        assertNull(sensorCheckMessage(sample))
+        assertNull(sensorCheckMessage(sample.copy(sensors = emptyList(), noDrawDays = 5)))
+        val withSensor = sample.copy(sensors = listOf(PurifierSensor("d1", "A1B2C3E0EFF4")))
+        assertNull(sensorCheckMessage(withSensor))
+        // No threshold in the app: any number from the server counts.
+        assertEquals(
+            "1일 동안 물 사용이 감지되지 않았어요. 센서가 떨어지지 않았는지 확인해 주세요.",
+            sensorCheckMessage(withSensor.copy(noDrawDays = 1)),
+        )
     }
 
     @Test

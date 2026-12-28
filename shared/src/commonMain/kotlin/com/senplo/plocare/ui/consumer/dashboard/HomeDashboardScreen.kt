@@ -105,9 +105,11 @@ import com.senplo.plocare.ui.components.PloCareToastHost
 import com.senplo.plocare.ui.components.rememberToastState
 import plocare.shared.generated.resources.ic_add
 import plocare.shared.generated.resources.ic_chevron_down
+import plocare.shared.generated.resources.ic_chevron_forward
 import plocare.shared.generated.resources.ic_close
 import plocare.shared.generated.resources.ic_delete
 import plocare.shared.generated.resources.ic_edit
+import plocare.shared.generated.resources.ic_info
 import kotlin.time.Instant
 
 /** Shows the purifier Dashboard, or the not-registered Dashboard (459:1812) when [snapshot] is null. */
@@ -338,6 +340,9 @@ private fun PurifierDashboard(
                         .padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    sensorCheckMessage(selected)?.let { message ->
+                        SensorCheckCard(message = message, onOpen = onOpenDeviceSettings)
+                    }
                     snapshot.filters.forEach { filter ->
                         FilterGaugeCard(
                             filter = filter,
@@ -492,6 +497,44 @@ private fun ReplacementBanner(
                 Text(text = copy.purchaseHint, style = lineStyle, color = colors.White)
             }
         }
+    }
+}
+
+/** Asks to check the sensor's attachment; Figma has no frame for it. Tinted, not filled, to stay below the banner. */
+@Composable
+private fun SensorCheckCard(message: String, onOpen: () -> Unit) {
+    val colors = PloCareColor
+    val typography = PloCareTheme.typography
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(colors.PrimaryContainerLight, shape)
+            .border(1.dp, colors.GradientSecondary, shape)
+            .clickable(role = Role.Button, onClickLabel = "정수기 설정 열기", onClick = onOpen)
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(Res.drawable.ic_info),
+            contentDescription = null,
+            tint = colors.Primary,
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(text = SENSOR_CHECK_TITLE, style = typography.bodyLarge, color = colors.TextMain)
+            Text(text = message, style = typography.bodyMid, color = colors.Black60Body)
+        }
+        Icon(
+            painter = painterResource(Res.drawable.ic_chevron_forward),
+            contentDescription = null,
+            tint = colors.Black50Muted,
+        )
     }
 }
 

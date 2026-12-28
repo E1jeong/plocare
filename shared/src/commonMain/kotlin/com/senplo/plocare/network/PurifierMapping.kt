@@ -53,6 +53,7 @@ fun PurifierResponse.toDevice(usage: PurifierUsageResponse, replacements: List<R
         managementType = managementType.toDomain(),
         prvPressureKgf = prvPressureCkgfCm2?.let { it / 100.0 },
         sensors = devices.map { PurifierSensor(it.id, it.mac) },
+        noDrawDays = usage.noDrawDays,
     )
 
 private fun FilterResponse.toCartridge() = FilterCartridge(
