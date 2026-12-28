@@ -105,7 +105,8 @@ class PurifierSetup(
                 if (purifier.needsUpdate(input)) update(purifier.id, input)
                 return registered(purifier.id, input)
             }
-            progress = RegistrationProgress(obsoleteId = purifier.id)
+            // One with a sensor is in use, e.g. set up on another phone meanwhile, so it stays.
+            progress = RegistrationProgress(obsoleteId = purifier.id.takeIf { purifier.devices.isEmpty() })
         }
         progress.obsoleteId?.let { deleteIfPresent(it) }
         // Always a new key: the one of a deleted purifier must not come back.

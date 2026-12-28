@@ -27,6 +27,11 @@ internal class FakePurifiers(server: FakeServer, private val catalog: String, pr
     /** The only purifier; fails when there is another one. */
     val single: PurifierResponse get() = json.decodeFromString(JsonObject(rows.values.single().fields).toString())
 
+    /** Another phone finished the setup of this purifier. */
+    fun addSensor(id: String) {
+        rows.getValue(id).fields += "devices" to json.parseToJsonElement("""[{"id":"d1","mac":"A1B2C3E0EFF4"}]""")
+    }
+
     init {
         server.handler = ::answer
     }

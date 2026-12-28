@@ -134,6 +134,20 @@ class PurifierSetupLostAnswerTest {
         assertNull(purifiers.single.prvPressureCkgfCm2)
     }
 
+    /** Its deletion could not be undone. */
+    @Test
+    fun aPurifierWithASensorStaysAndTheOtherAnswersRegisterANewOne() = runTest {
+        loseAnswer(fromCatalog)
+        purifiers.addSensor("p1")
+        assertEquals("p2", setup.save(null, fromCatalog.copy(modelCode = "B-2", catalog = catalog[1])))
+        assertFalse(server.calls.any { it.startsWith("DELETE") || it.startsWith("PATCH") })
+        assertEquals(listOf("p1", "p2"), purifiers.ids)
+        assertEquals(3, purifiers.keys.size)
+        assertEquals(purifiers.keys[0], purifiers.keys[1])
+        assertNotEquals(purifiers.keys[1], purifiers.keys[2])
+        assertEquals(RegistrationProgress(createdId = "p2"), progress)
+    }
+
     @Test
     fun theKeyIsKnownBeforeTheRequestLeavesAndStaysUntilTheAnswer() = runTest {
         server.offline = true
