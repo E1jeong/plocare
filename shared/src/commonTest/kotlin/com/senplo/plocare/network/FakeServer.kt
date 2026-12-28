@@ -34,6 +34,9 @@ internal class FakeServer(settings: Settings = MapSettings(), signedIn: Boolean 
     /** Answers wait for it. */
     var gate: Job? = null
 
+    /** Runs before a request is answered, so a test can hold one request back. */
+    var beforeAnswer: (suspend (key: String) -> Unit)? = null
+
     /** The phone's clock; the session of [signedIn] ends at [NOW] + 100. */
     var now = NOW
     val sessions = SessionStore(settings) { now }
@@ -44,6 +47,7 @@ internal class FakeServer(settings: Settings = MapSettings(), signedIn: Boolean 
                 if (offline) throw IllegalStateException("no route to host")
                 val key = "${request.method.value} ${request.url.encodedPath}"
                 calls += key
+                beforeAnswer?.invoke(key)
                 lastAuthorization = request.headers[HttpHeaders.Authorization]
                 bodies[key] = request.body.toByteArray().decodeToString()
                 val answer = handler?.invoke(key, bodies.getValue(key)) ?: run {

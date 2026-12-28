@@ -27,6 +27,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 
@@ -125,6 +127,33 @@ class PloCareApiTest {
         assertEquals("1•2단 묶음 교체", history.title)
         assertEquals(FilterType.SEDIMENT, history.filterType)
         assertEquals(ReplacementSource.SELF, device.replacementHistory.single().source)
+    }
+
+    /** WIZ-05: an automatic and a manual retry overlap, and the one that fails ends last. */
+    @Test
+    fun lateFailedReadKeepsTheResultOfASuccessfulOne() = runTest {
+        val server = FakeServer()
+        server.on("GET /v1/purifiers", Answer(200, "[]"), Answer(500))
+        val session = ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api))
+        val firstArrived = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        server.beforeAnswer = {
+            server.beforeAnswer = null
+            firstArrived.complete(Unit)
+            release.await()
+        }
+        val late = launch { session.refresh() }
+        firstArrived.await()
+        session.refresh()
+        assertEquals(DeviceLoadState.Ready, session.loadState.value)
+
+        release.complete(Unit)
+        late.join()
+        assertEquals(DeviceLoadState.Ready, session.loadState.value)
+
+        // A failure of a read that started after the success still counts.
+        session.refresh()
+        assertIs<DeviceLoadState.Failed>(session.loadState.value)
     }
 
     @Test

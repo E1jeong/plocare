@@ -87,20 +87,28 @@ class ConsumerDeviceSession(
         savedStateHandle[CONSUMER_DEVICE_ID_KEY] = id
     }
 
-    /** Reads the purifiers again. A failure keeps the last list and is reported in [loadState]. */
+    /** Successful reads, so that a read that fails late can tell whether another one succeeded meanwhile. */
+    private var successfulReads = 0
+
+    /**
+     * Reads the purifiers again. A failure keeps the last list and is reported in [loadState], unless an overlapping
+     * read succeeded after this one started.
+     */
     suspend fun refresh(at: Instant = Clock.System.now()) {
         if (server == null) {
             _now.value = at
             if (devices.value.isNotEmpty()) repository.refreshTelemetry(selectedDevice().id, at)
             return
         }
-        _loadState.value = try {
+        val readsAtStart = successfulReads
+        try {
             repository.setDevices(server.load())
             reminders?.update(devices.value)
             _now.value = at
-            DeviceLoadState.Ready
+            successfulReads++
+            _loadState.value = DeviceLoadState.Ready
         } catch (e: ApiException) {
-            DeviceLoadState.Failed(e.serverFailureMessage())
+            if (successfulReads == readsAtStart) _loadState.value = DeviceLoadState.Failed(e.serverFailureMessage())
         }
     }
 
