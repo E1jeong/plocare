@@ -11,20 +11,37 @@ import com.senplo.plocare.navigation.Route
 import com.senplo.plocare.navigation.SetupTarget
 import com.senplo.plocare.navigation.setupTarget
 import com.senplo.plocare.network.Answer
+import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.FakeServer
 import com.senplo.plocare.network.PurifierServer
 import com.senplo.plocare.sensor.SensorLabel
 import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
 import com.senplo.plocare.ui.consumer.DeviceLoadState
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 
 /** The wizard for a new purifier starts again after step 4 registered it (WIZ-03). */
@@ -44,12 +61,23 @@ class SettingsWizardRestoreTest {
         private var saved: Map<String, List<Any?>> = emptyMap()
         private lateinit var registry: SaveableStateRegistry
         private var host: ComposeHost? = null
-        private var session = newSession()
+        private val dispatcher = LateDispatcher(scope)
+        var session = newSession()
+            private set
         lateinit var target: SetupTarget
         lateinit var state: MutableState<SettingsDraft>
         var awaits = false
 
+        /** Settings target and `awaits` of every composition since the last start of the screen. */
+        val frames = mutableListOf<Pair<String, Boolean>>()
+
         private fun newSession() = ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api))
+
+        /** The screen sees the next change of [flow] some frames after the coroutine that made it goes on. */
+        private fun delayNext(flow: StateFlow<*>) = scope.launch(Dispatchers.Unconfined) {
+            flow.drop(1).first()
+            dispatcher.delayNext = true
+        }
 
         /** The list the main screen read before it opened the wizard. */
         suspend fun openWizard() {
@@ -57,13 +85,14 @@ class SettingsWizardRestoreTest {
             show()
         }
 
-        private suspend fun show() {
+        private suspend fun show(retryAfter: Duration = 20.milliseconds) {
+            frames.clear()
             registry = SaveableStateRegistry(saved) { true }
             var shown = false
-            host = ComposeHost(scope).apply {
+            host = ComposeHost(scope + dispatcher).apply {
                 setContent {
                     CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
-                        target = session.setupTarget(ROUTE, server.api, 20.milliseconds)
+                        target = session.setupTarget(ROUTE, server.api, retryAfter)
                         state = rememberSettingsDraft(
                             serverSettingsDraft(target.purifier, target.context.modelCode),
                             target.purifier,
@@ -71,6 +100,7 @@ class SettingsWizardRestoreTest {
                             20.milliseconds,
                         )
                         awaits = state.value.awaitsPurifier(target.context.deviceId, target.purifier, target.load)
+                        frames += target.context.deviceId to awaits
                         shown = true
                     }
                 }
@@ -79,11 +109,23 @@ class SettingsWizardRestoreTest {
         }
 
         /** [appEnded] is false when only the screen starts again: a rotation, or back from the flow test. */
-        suspend fun restore(appEnded: Boolean = true) {
+        suspend fun restore(appEnded: Boolean = true, retryAfter: Duration = 20.milliseconds) {
             saved = registry.performSave()
             close()
             if (appEnded) session = newSession()
-            show()
+            show(retryAfter)
+        }
+
+        /** A rotation where the screen sees the change of [late] last. */
+        suspend fun rotate(late: (ConsumerDeviceSession) -> StateFlow<*>, retryAfter: Duration = 20.milliseconds) {
+            saved = registry.performSave()
+            close()
+            // Lets the closed screen leave the flows, so this collector is told first.
+            delay(20)
+            val job = delayNext(late(session))
+            show(retryAfter)
+            job.join()
+            delay(100)
         }
 
         suspend fun ready() {
@@ -200,6 +242,79 @@ class SettingsWizardRestoreTest {
     }
 
     @Test
+    fun aFailedReadAfterARotationNeverOpensTheSensorSteps() = afterRegistration { phone ->
+        phone.server.on("GET /v1/purifiers", Answer(503))
+        phone.server.calls.clear()
+        phone.rotate(late = { it.loadState }, retryAfter = 1.hours)
+        assertIs<DeviceLoadState.Failed>(phone.target.load)
+        assertEquals(setOf("p1" to true), phone.frames.toSet())
+    }
+
+    @Test
+    fun aFailedReadIsRepeatedOnlyAfterTheDelay() = afterRegistration { phone ->
+        phone.server.on("GET /v1/purifiers", Answer(503))
+        phone.server.calls.clear()
+        phone.restore(appEnded = false, retryAfter = 1.hours)
+        until { phone.target.load is DeviceLoadState.Failed }
+        delay(100)
+        assertEquals(1, phone.server.calls.count { it == "GET /v1/purifiers" })
+    }
+
+    @Test
+    fun manualRetryBringsTheRegisteredPurifier() = afterRegistration { phone ->
+        phone.server.offline = true
+        phone.restore(retryAfter = 1.hours)
+        until { phone.target.load is DeviceLoadState.Failed }
+        phone.server.offline = false
+        retrySetupData(phone.target.retry, phone.session.catalog)
+        phone.ready()
+        assertEquals("p1", phone.state.value.purifier?.id)
+    }
+
+    @Test
+    fun aLateListAfterARotationNeverLooksLikeANewPurifier() = afterRegistration { phone ->
+        phone.rotate(late = { it.devices })
+        phone.ready()
+        assertEquals(setOf("p1"), phone.frames.map { it.first }.toSet())
+    }
+
+    @Test
+    fun aFailedReplacementForgetsTheDeletedPurifier() = afterRegistration { phone ->
+        phone.server.on("DELETE /v1/purifiers/p1", Answer(204))
+        phone.server.on("POST /v1/purifiers", Answer(503))
+        phone.finish("B-2")
+        assertFailsWith<ApiException> { phone.save() }
+
+        phone.server.offline = true
+        phone.restore()
+        delay(50)
+        assertEquals(setOf(NEW_PURIFIER_ID to false), phone.frames.toSet())
+    }
+
+    @Test
+    fun aPurifierThatIsGoneIsForgottenWithoutARestart() = afterRegistration { phone ->
+        val listArrives = Job()
+        phone.server.gate = listArrives
+        phone.server.on("GET /v1/purifiers", Answer(200, "[]"))
+        phone.restore()
+        val server = phone.target.server
+        val session = phone.session
+        val state = phone.state
+        state.value = state.value.copy(pressure = PressureOption.KGF_3_0)
+        listArrives.complete()
+        phone.ready()
+        assertSame(server, phone.target.server)
+        assertSame(session, phone.session)
+        assertSame(state, phone.state)
+        assertEquals(PressureOption.KGF_3_0, phone.state.value.pressure)
+
+        phone.server.offline = true
+        phone.restore()
+        delay(50)
+        assertEquals(setOf(NEW_PURIFIER_ID to false), phone.frames.toSet())
+    }
+
+    @Test
     fun aWizardThatRegisteredNothingStaysNewAfterARestore() = runBlocking {
         val phone = Phone(this)
         try {
@@ -210,6 +325,21 @@ class SettingsWizardRestoreTest {
             assertEquals("A-1", phone.state.value.plannedModel?.code)
         } finally {
             phone.close()
+        }
+    }
+}
+
+/** Runs the task that follows [delayNext] 50 ms late. */
+private class LateDispatcher(private val scope: CoroutineScope) : CoroutineDispatcher() {
+    private val main = scope.coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+    var delayNext = false
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        if (!delayNext) return main.dispatch(context, block)
+        delayNext = false
+        scope.launch {
+            delay(50)
+            block.run()
         }
     }
 }

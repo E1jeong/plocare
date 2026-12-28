@@ -131,7 +131,7 @@ fun PloCareNavHost(
                     server = target?.server,
                     purifier = target?.purifier,
                     purifierLoad = target?.load ?: DeviceLoadState.Ready,
-                    onRetryPurifier = { session?.refresh() },
+                    onRetryPurifier = { target?.retry?.invoke() },
                     catalog = session?.catalog,
                     onOpenFlowTest = { deviceTitle ->
                         navController.navigate(

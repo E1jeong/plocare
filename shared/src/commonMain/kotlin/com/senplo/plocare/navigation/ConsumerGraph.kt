@@ -413,6 +413,8 @@ internal class SetupTarget(
     val context: Route.DeviceSettings,
     val purifier: PurifierDevice?,
     val load: DeviceLoadState,
+    /** Reads [purifier] again after a failure. */
+    val retry: suspend () -> Unit,
     val server: PurifierSetup,
 )
 
@@ -430,18 +432,33 @@ internal fun ConsumerDeviceSession.setupTarget(
     var createdId by rememberSaveable { mutableStateOf<String?>(null) }
     // Only a purifier of an earlier start: in the same run another model can still replace it (PurifierSetup.save).
     val earlierId = remember { createdId }
-    val server = remember(this) { PurifierSetup(api, onCreated = { createdId = it }) }
-    val load by loadState.collectAsState()
-    if (earlierId == null) return SetupTarget(route, loadedDevice(route.deviceId, retryAfter), load, server)
-
-    // The list can be from before the registration, so it does not count until it is read again.
-    var listRead by remember { mutableStateOf(false) }
-    LaunchedEffect(this) {
-        refresh()
-        listRead = true
+    val server = remember(this) { PurifierSetup(api, onCreatedChange = { createdId = it }) }
+    if (earlierId == null) {
+        val load by loadState.collectAsState()
+        return SetupTarget(route, loadedDevice(route.deviceId, retryAfter), load, { refresh() }, server)
     }
-    val purifier = if (listRead) loadedDevice(earlierId, retryAfter) else null
-    if (listRead && load == DeviceLoadState.Ready && purifier == null) return SetupTarget(route, null, load, server)
+
+    // The session can still have a list from before the registration, so only a read of this start counts.
+    var load by remember { mutableStateOf<DeviceLoadState>(DeviceLoadState.Loading) }
+    var purifier by remember { mutableStateOf<PurifierDevice?>(null) }
+    suspend fun read() {
+        refresh()
+        // The automatic and the manual retry can overlap; the first success stays.
+        if (load == DeviceLoadState.Ready) return
+        val result = loadState.value
+        if (result == DeviceLoadState.Ready) {
+            purifier = repository.device(earlierId)
+            if (purifier == null) createdId = null
+        }
+        load = result
+    }
+    LaunchedEffect(this) {
+        while (load != DeviceLoadState.Ready) {
+            read()
+            if (load != DeviceLoadState.Ready) delay(retryAfter)
+        }
+    }
+    if (load == DeviceLoadState.Ready && purifier == null) return SetupTarget(route, null, load, ::read, server)
     return SetupTarget(
         // The registered purifier has its model. The wizard would show the ID in place of a missing name.
         context = route.copy(
@@ -450,7 +467,8 @@ internal fun ConsumerDeviceSession.setupTarget(
             modelCode = "",
         ),
         purifier = purifier,
-        load = if (listRead) load else DeviceLoadState.Loading,
+        load = load,
+        retry = ::read,
         server = server,
     )
 }
