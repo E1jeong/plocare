@@ -22,7 +22,6 @@ import com.senplo.plocare.ui.settings.settingsKey
 import com.senplo.plocare.ui.splash.SplashScreen
 import com.senplo.plocare.ui.theme.AppAudience
 import com.senplo.plocare.ui.theme.PloCareTheme
-import kotlinx.coroutines.flow.drop
 
 @Composable
 fun PloCareNavHost(
@@ -31,10 +30,11 @@ fun PloCareNavHost(
     onAudienceChange: (AppAudience) -> Unit = {},
     api: PloCareApi? = null,
 ) {
-    // Signing out or an expired session leaves the Consumer screens for the login screen.
+    // Signing out or an expired session leaves the Consumer screens for the login screen, also when Android restored
+    // them without a session. The splash, the login and the Partner screens need no session.
     LaunchedEffect(api, navController) {
-        api?.sessions?.session?.drop(1)?.collect { session ->
-            if (session == null) {
+        api?.sessions?.session?.collect { session ->
+            if (session == null && navController.showsConsumer()) {
                 navController.leaveForLogin()
             }
         }
@@ -180,6 +180,10 @@ fun PloCareNavHost(
         }
     }
 }
+
+/** Every Consumer screen is above [Route.ConsumerMain]. */
+private fun NavHostController.showsConsumer(): Boolean =
+    runCatching { getBackStackEntry<Route.ConsumerMain>() }.isSuccess
 
 /** Back from the login screen then leaves the app. */
 internal fun NavHostController.leaveForLogin() {
