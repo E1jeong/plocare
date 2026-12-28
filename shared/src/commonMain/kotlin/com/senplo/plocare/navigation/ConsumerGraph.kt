@@ -50,6 +50,7 @@ import com.senplo.plocare.ui.consumer.mypage.visitSummary
 import com.senplo.plocare.ui.consumer.support.FaqScreen
 import com.senplo.plocare.ui.consumer.support.InquiryScreen
 import com.senplo.plocare.ui.consumer.support.MyInquiriesScreen
+import com.senplo.plocare.ui.consumer.support.PartnerInquiryScreen
 import com.senplo.plocare.ui.consumer.support.SupportPage
 import com.senplo.plocare.ui.consumer.support.TermsDocument
 import com.senplo.plocare.ui.consumer.support.TermsScreen
@@ -164,12 +165,17 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
     }
 
     // Figma 12 1:1 문의 (120:721, 120:1157) and 13 FAQ (120:1591).
+    // A Partner opens them too, without a Consumer session; one that is stored on the phone is not theirs.
     composable<Route.Inquiry> { entry ->
-        val session = navController.rememberConsumerSession(entry, api)
+        val session = navController.rememberConsumerSessionOrNull(entry, api)
+        if (session == null && api != null) {
+            PartnerInquiryScreen(onBack = { navController.popBackStack() }, onOpenTerms = navController::openTerms)
+            return@composable
+        }
         InquiryScreen(
             onBack = { navController.popBackStack() },
             onOpenMyInquiries = { navController.navigate(Route.MyInquiries) { launchSingleTop = true } },
-            onSubmit = session.account::sendInquiry,
+            onSubmit = { category, content -> session?.account?.sendInquiry(category, content) },
             // The list shows that the inquiry arrived.
             onSent = {
                 navController.navigate(Route.MyInquiries) {
@@ -181,14 +187,14 @@ fun NavGraphBuilder.consumerGraph(navController: NavHostController, api: PloCare
     }
 
     composable<Route.MyInquiries> { entry ->
-        val session = navController.rememberConsumerSession(entry, api)
-        val inquiries = session.account.inquiries?.collectAsState()?.value
+        val session = navController.rememberConsumerSessionOrNull(entry, api)
+        val inquiries = session?.account?.inquiries?.collectAsState()?.value
         val scope = rememberCoroutineScope()
         // Runs on every return, so a new answer shows.
-        LaunchedEffect(session) { session.account.loadInquiries() }
+        LaunchedEffect(session) { session?.account?.loadInquiries() }
         MyInquiriesScreen(
             inquiries = inquiries,
-            onRetry = { scope.launch { session.account.loadInquiries() } },
+            onRetry = { scope.launch { session?.account?.loadInquiries() } },
             onWrite = { navController.navigate(Route.Inquiry) { launchSingleTop = true } },
             onBack = { navController.popBackStack() },
             onOpenFaq = { navController.navigate(Route.Faq) { launchSingleTop = true } },
@@ -415,6 +421,13 @@ internal fun NavHostController.rememberConsumerSession(entry: NavBackStackEntry,
         val owner = getBackStackEntry<Route.ConsumerMain>()
         ViewModelProvider.create(owner, consumerSessionFactory(owner, api))[ConsumerDeviceSession::class]
     }
+
+/** [rememberConsumerSession] for a screen that a Partner opens too; null there. */
+@Composable
+private fun NavHostController.rememberConsumerSessionOrNull(entry: NavBackStackEntry, api: PloCareApi?): ConsumerDeviceSession? {
+    val forConsumer = remember(entry) { showsConsumer() }
+    return if (forConsumer) rememberConsumerSession(entry, api) else null
+}
 
 /**
  * Reads the purifiers until they arrive. Android can restore a screen above the main screen after it ended the app;

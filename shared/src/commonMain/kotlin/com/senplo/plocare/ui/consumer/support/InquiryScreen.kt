@@ -158,3 +158,29 @@ internal fun InquiryScreen(
         )
     }
 }
+
+/** The server takes inquiries only from a Consumer account, so a Partner gets no form that could not be sent. */
+@Composable
+internal fun PartnerInquiryScreen(onBack: () -> Unit, onOpenTerms: (TermsDocument) -> Unit) {
+    SupportPage(title = "1:1 문의 • 약관", onBack = onBack) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SupportSectionTitle("파트너 1:1 문의는 아직 준비 중이에요")
+            Text(
+                text = "궁금한 내용은 소속 센터에 직접 연락해 주세요.",
+                style = PloCareTheme.typography.labelLarge,
+                color = PloCareColor.Black60Body,
+            )
+            listOf(TermsDocument.SERVICE, TermsDocument.PRIVACY).forEach { document ->
+                PloCareButton(
+                    text = document.title,
+                    onClick = { onOpenTerms(document) },
+                    size = PloCareButtonSize.Small,
+                    variant = PloCareButtonVariant.Secondary,
+                )
+            }
+        }
+    }
+}

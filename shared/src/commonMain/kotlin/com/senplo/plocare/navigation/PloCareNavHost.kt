@@ -184,7 +184,7 @@ fun PloCareNavHost(
 }
 
 /** Every Consumer screen is above [Route.ConsumerMain]. */
-private fun NavHostController.showsConsumer(): Boolean =
+internal fun NavHostController.showsConsumer(): Boolean =
     runCatching { getBackStackEntry<Route.ConsumerMain>() }.isSuccess
 
 /** Back from the login screen then leaves the app. */

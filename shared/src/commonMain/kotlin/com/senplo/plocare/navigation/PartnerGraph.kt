@@ -68,7 +68,8 @@ fun NavGraphBuilder.partnerGraph(navController: NavHostController) {
                         launchSingleTop = true
                     }
                 },
-                // Partners share the consumer 1:1 inquiry screen until a partner channel exists.
+                // Partners share the consumer 1:1 inquiry screen until a partner channel exists; with a server it only
+                // says so, because the server has no Partner account.
                 onOpenInquiry = { navController.navigate(Route.Inquiry) { launchSingleTop = true } },
                 profile = profile,
                 daysOff = daysOff,
