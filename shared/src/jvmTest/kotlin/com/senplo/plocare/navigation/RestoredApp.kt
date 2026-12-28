@@ -3,6 +3,7 @@ package com.senplo.plocare.navigation
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
@@ -48,6 +49,8 @@ internal class RestoredApp(private val test: ComposeUiTest) {
                 ) {
                     PloCareTheme {
                         nav = rememberNavController()
+                        // Before the host, so a navigation right after the start is recorded too.
+                        remember(nav) { nav.addOnDestinationChangedListener { _, destination, _ -> visited += destination } }
                         PloCareNavHost(navController = nav, api = current.api)
                     }
                 }
@@ -72,7 +75,6 @@ internal class RestoredApp(private val test: ComposeUiTest) {
             start = Start(api, SaveableStateRegistry(saved) { true })
         }
         test.waitForIdle()
-        test.runOnIdle { nav.addOnDestinationChangedListener { _, destination, _ -> visited += destination } }
     }
 
     fun open(vararg routes: Route) = routes.forEach { route ->
