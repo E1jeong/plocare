@@ -37,6 +37,9 @@ class AccountSessionTest {
     private val noContact =
         """{"name":null,"phone":null,"road_address":null,"address_detail":null,"postcode":null,"note":null,"consent":null}"""
 
+    private fun inquiry(id: String, status: String, answer: String) =
+        """{"id":"$id","category":"sensor_app","content":"연결이 끊겨요","status":"$status","answer":$answer,"created_at":1797400000,"answered_at":null}"""
+
     private fun conflict(code: String) = Answer(409, """{"statusCode":409,"error":"Conflict","message":"x","code":"$code"}""")
 
     private fun session(server: FakeServer) = AccountSession(AccountServer(server.api))
@@ -95,8 +98,6 @@ class AccountSessionTest {
 
     @Test
     fun sentInquiryIsListedAndAnswersShow() = runTest {
-        fun inquiry(id: String, status: String, answer: String) =
-            """{"id":"$id","category":"sensor_app","content":"연결이 끊겨요","status":"$status","answer":$answer,"created_at":1797400000,"answered_at":null}"""
         val server = FakeServer()
         server.on("GET /v1/inquiries", Answer(503), Answer(200, "[${inquiry("i1", "answered", "\"전원을 확인해 주세요\"")}]"))
         server.on("POST /v1/inquiries", Answer(500), Answer(201, inquiry("i2", "received", "null")))
@@ -241,5 +242,114 @@ class AccountSessionTest {
         second.release.complete(Unit)
         newer.join()
         assertEquals(ContactStatus.SAVED, contactStatus(session.contact.value))
+    }
+
+    /**
+     * [change] succeeds while the read [call] waits. The read gets the answer from [before] the change, and when it asks
+     * again, the one from [after] it or a failure. Both with and without a value that was read earlier.
+     */
+    private fun changeDuringRead(
+        call: String,
+        before: String,
+        after: String,
+        load: suspend AccountSession.() -> Unit,
+        change: suspend AccountSession.(FakeServer) -> Unit,
+        check: (AccountSession, hint: String) -> Unit,
+    ) = runTest {
+        for (loaded in listOf(true, false)) for (repeated in listOf(Answer(200, after), Answer(500))) {
+            // Without a value and with a failure there is nothing to show but the failure.
+            if (!loaded && repeated.status == 500) continue
+            val server = FakeServer()
+            val session = session(server)
+            server.on(call, Answer(200, before))
+            if (loaded) session.load()
+            val held = server.holdNext(call)
+            val read = launch { session.load() }
+            held.arrived.await()
+            session.change(server)
+            server.on(call, Answer(200, before), repeated)
+            held.release.complete(Unit)
+            read.join()
+            check(session, "loaded $loaded, then ${repeated.status}")
+        }
+    }
+
+    @Test
+    fun aRequestedVisitStaysAfterAnOlderRead() = changeDuringRead(
+        "GET /v1/visit-requests", "[]", "[${visit("v1", "requested")}]", { loadVisits() },
+        change = {
+            it.on("POST /v1/visit-requests", Answer(201, visit("v1", "requested")))
+            assertEquals(VisitRequestResult.Sent, requestVisit("p1", visitDraft))
+        },
+    ) { session, hint -> assertEquals(listOf("v1"), session.visits!!.value.valueOrNull?.map { it.id }, hint) }
+
+    @Test
+    fun aCancelledVisitStaysCancelledAfterAnOlderRead() = changeDuringRead(
+        "GET /v1/visit-requests", "[${visit("v1", "requested")}]", "[${visit("v1", "cancelled")}]", { loadVisits() },
+        change = {
+            it.on("POST /v1/visit-requests/v1/cancel", Answer(200, visit("v1", "cancelled")))
+            assertNull(cancelVisit("v1"))
+        },
+    ) { session, hint -> assertEquals(VisitStatus.CANCELLED, session.visits!!.value.valueOrNull?.single()?.status, hint) }
+
+    @Test
+    fun aSavedContactStaysAfterAnOlderRead() = changeDuringRead(
+        "GET /v1/account/contact", noContact, contact(), { loadContact() },
+        change = {
+            it.on("PATCH /v1/account/contact", Answer(200, contact()))
+            assertEquals(ContactSaveResult.Saved, saveContact(ContactAddressDraft(phoneDigits = "01012345678"), withConsent = true))
+        },
+    ) { session, hint -> assertEquals(ContactStatus.SAVED, contactStatus(session.contact.value), hint) }
+
+    @Test
+    fun aDeletedContactStaysDeletedAfterAnOlderRead() = changeDuringRead(
+        "GET /v1/account/contact", contact(), noContact, { loadContact() },
+        change = {
+            it.on("DELETE /v1/account/contact", Answer(204))
+            assertNull(deleteContact())
+        },
+    ) { session, hint -> assertEquals(ContactStatus.MISSING, contactStatus(session.contact.value), hint) }
+
+    @Test
+    fun aSentInquiryStaysAfterAnOlderRead() = changeDuringRead(
+        "GET /v1/inquiries", "[]", "[${inquiry("i1", "received", "null")}]", { loadInquiries() },
+        change = {
+            it.on("POST /v1/inquiries", Answer(201, inquiry("i1", "received", "null")))
+            assertNull(sendInquiry(InquiryCategory.OTHER, "x"))
+        },
+    ) { session, hint -> assertEquals(1, session.inquiries!!.value.valueOrNull?.size, hint) }
+
+    /** The first read is repeated after a change, and that fails. */
+    @Test
+    fun aRepeatedFirstReadThatFailsIsToldAndNotLeftLoading() = runTest {
+        val server = FakeServer()
+        val session = session(server)
+        val held = server.holdNext("GET /v1/visit-requests")
+        val read = launch { session.loadVisits() }
+        held.arrived.await()
+        server.on("POST /v1/visit-requests", Answer(201, visit("v1", "requested")))
+        assertEquals(VisitRequestResult.Sent, session.requestVisit("p1", visitDraft))
+        server.on("GET /v1/visit-requests", Answer(200, "[]"), Answer(500))
+        held.release.complete(Unit)
+        read.join()
+        assertIs<RemoteState.Failed>(session.visits!!.value)
+    }
+
+    /** A read brings the new entry before the answer to the request arrives. */
+    @Test
+    fun aNewEntryIsListedOnce() = runTest {
+        val server = FakeServer()
+        val session = session(server)
+        server.on("GET /v1/visit-requests", Answer(200, "[${visit("v1", "requested")}]"))
+        server.on("POST /v1/visit-requests", Answer(201, visit("v1", "requested")))
+        session.loadVisits()
+        session.requestVisit("p1", visitDraft)
+        assertEquals(1, session.visits!!.value.valueOrNull?.size)
+
+        server.on("GET /v1/inquiries", Answer(200, "[${inquiry("i1", "received", "null")}]"))
+        server.on("POST /v1/inquiries", Answer(201, inquiry("i1", "received", "null")))
+        session.loadInquiries()
+        session.sendInquiry(InquiryCategory.OTHER, "x")
+        assertEquals(1, session.inquiries!!.value.valueOrNull?.size)
     }
 }

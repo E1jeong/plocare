@@ -45,14 +45,14 @@ internal class AccountSession(private val server: AccountServer?) {
 
     /** [withConsent] is true when the user agreed to the documents on this screen. */
     suspend fun saveContact(draft: ContactAddressDraft, withConsent: Boolean): ContactSaveResult {
-        _contact.value = RemoteState.Ready(
-            try {
-                if (server == null) draft else server.saveContact(draft, withConsent)
-            } catch (e: ApiException) {
-                if ((e as? ApiException.Status)?.reason == CONSENT_REQUIRED) return ContactSaveResult.ConsentRequired
-                return ContactSaveResult.Failed(e.serverFailureMessage())
-            },
-        )
+        val saved = try {
+            if (server == null) draft else server.saveContact(draft, withConsent)
+        } catch (e: ApiException) {
+            if ((e as? ApiException.Status)?.reason == CONSENT_REQUIRED) return ContactSaveResult.ConsentRequired
+            return ContactSaveResult.Failed(e.serverFailureMessage())
+        }
+        contactOrder.change()
+        _contact.value = RemoteState.Ready(saved)
         return ContactSaveResult.Saved
     }
 
@@ -75,8 +75,11 @@ internal class AccountSession(private val server: AccountServer?) {
         } catch (e: ApiException) {
             return e.serverFailureMessage()
         }
-        // Without an earlier list, the list screen reads all of them.
-        _inquiries.value.valueOrNull?.let { _inquiries.value = RemoteState.Ready(listOf(sent) + it) }
+        inquiriesOrder.change()
+        // Without an earlier list, the list screen reads all of them. A read can have brought the new one already.
+        _inquiries.value.valueOrNull?.let { list ->
+            _inquiries.value = RemoteState.Ready(listOf(sent) + list.filterNot { it.id == sent.id })
+        }
         return null
     }
 
@@ -87,6 +90,7 @@ internal class AccountSession(private val server: AccountServer?) {
         } catch (e: ApiException) {
             return e.serverFailureMessage()
         }
+        contactOrder.change()
         _contact.value = RemoteState.Ready(null)
         return null
     }
@@ -103,6 +107,12 @@ internal class AccountSession(private val server: AccountServer?) {
         _visits.reread(visitsOrder, server::visits)
     }
 
+    /** [loadVisits] when the server is known to have changed them. */
+    suspend fun loadChangedVisits() {
+        visitsOrder.change()
+        loadVisits()
+    }
+
     suspend fun requestVisit(purifierId: String, draft: VisitRequestDraft): VisitRequestResult {
         val visit = try {
             checkNotNull(server).requestVisit(purifierId, draft)
@@ -114,7 +124,11 @@ internal class AccountSession(private val server: AccountServer?) {
                 else -> VisitRequestResult.Failed(e.serverFailureMessage())
             }
         }
-        _visits.value.valueOrNull?.let { _visits.value = RemoteState.Ready(listOf(visit) + it) }
+        visitsOrder.change()
+        // A read can have brought the new one already.
+        _visits.value.valueOrNull?.let { list ->
+            _visits.value = RemoteState.Ready(listOf(visit) + list.filterNot { it.id == visit.id })
+        }
         return VisitRequestResult.Sent
     }
 
@@ -124,9 +138,10 @@ internal class AccountSession(private val server: AccountServer?) {
             checkNotNull(server).cancelVisit(id)
         } catch (e: ApiException) {
             if ((e as? ApiException.Status)?.reason != VISIT_COMPLETED) return e.serverFailureMessage()
-            loadVisits()
+            loadChangedVisits()
             return "이미 끝난 방문이라 취소할 수 없어요."
         }
+        visitsOrder.change()
         _visits.value.valueOrNull?.let { visits ->
             _visits.value = RemoteState.Ready(visits.map { if (it.id == id) visit else it })
         }

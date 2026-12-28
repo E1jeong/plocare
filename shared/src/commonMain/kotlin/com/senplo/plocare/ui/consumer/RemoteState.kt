@@ -35,32 +35,49 @@ sealed interface RemoteState<out T> {
 
 internal val <T> RemoteState<T>.valueOrNull: T? get() = (this as? RemoteState.Ready)?.value
 
-/** Tells whether the result of a read is still wanted when reads of the same data overlap. */
+/** Keeps the newest data when reads of the same data overlap each other or a change by the user. */
 internal class ReadOrder {
     private var started = 0
     private var newestSuccess = 0
+    private var changes = 0
 
-    /** Returns the number of a read that starts now. */
-    fun start(): Int = ++started
+    /** Call when the server accepted a change: a read that runs now can still bring the data from before it. */
+    fun change() {
+        changes++
+    }
 
-    /** Call when read [number] succeeded; false when a read that started later succeeded before it. */
-    fun succeed(number: Int): Boolean {
-        if (number < newestSuccess) return false
+    /**
+     * Runs [read], and again only when a [change] happened meanwhile. Its result or failure counts unless a read that
+     * started later succeeded before it.
+     */
+    suspend fun <T> run(read: suspend () -> T, onFailure: (ApiException) -> Unit, onSuccess: suspend (T) -> Unit) {
+        var number = 0
+        val result = try {
+            var latest: T
+            do {
+                number = ++started
+                val changesAtStart = changes
+                latest = read()
+            } while (changes != changesAtStart)
+            latest
+        } catch (e: ApiException) {
+            if (number > newestSuccess) onFailure(e)
+            return
+        }
+        if (number < newestSuccess) return
         newestSuccess = number
-        return true
+        onSuccess(result)
     }
 }
 
 /** Reads the value again. A failure keeps a value that was read before, also by an overlapping read. */
 internal suspend fun <T> MutableStateFlow<RemoteState<T>>.reread(order: ReadOrder, read: suspend () -> T) {
     if (value is RemoteState.Failed) value = RemoteState.Loading
-    val number = order.start()
-    try {
-        val result = read()
-        if (order.succeed(number)) value = RemoteState.Ready(result)
-    } catch (e: ApiException) {
-        if (value !is RemoteState.Ready) value = RemoteState.Failed(e.serverFailureMessage())
-    }
+    order.run(
+        read,
+        onFailure = { if (value !is RemoteState.Ready) value = RemoteState.Failed(it.serverFailureMessage()) },
+        onSuccess = { value = RemoteState.Ready(it) },
+    )
 }
 
 /** Shows [content] once the value is there; until then a progress mark, or the failure with `다시 시도`. */

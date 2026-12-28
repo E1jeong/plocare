@@ -29,6 +29,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 
@@ -259,6 +260,151 @@ class PloCareApiTest {
         // For example after the wizard registered the first purifier.
         session.refresh()
         assertFalse(keeps())
+    }
+
+    private fun purifiers(vararg ids: String) = Answer(200, ids.joinToString(",", "[", "]") { PURIFIER.replace("\"p1\"", "\"$it\"") })
+
+    /** A session that has read the purifiers [ids]. */
+    private suspend fun loadedSession(server: FakeServer, vararg ids: String): ConsumerDeviceSession {
+        server.on("GET /v1/purifiers", purifiers(*ids))
+        for (id in arrayOf("p1", "p2", "p3")) {
+            server.on("GET /v1/purifiers/$id/usage", Answer(200, USAGE))
+            server.on("GET /v1/purifiers/$id/replacements", Answer(200, "[]"))
+        }
+        return ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api)).also { it.refresh() }
+    }
+
+    /** [change] runs while a read waits; the read then gets the first of [answers] to the list, its repetition the next. */
+    private suspend fun TestScope.changeDuringRead(
+        server: FakeServer,
+        session: ConsumerDeviceSession,
+        vararg answers: Answer,
+        read: suspend () -> Unit = { session.refreshOnReturn() },
+        change: suspend () -> Unit,
+    ) {
+        val held = server.holdNext("GET /v1/purifiers")
+        val running = launch { read() }
+        held.arrived.await()
+        change()
+        server.on("GET /v1/purifiers", *answers)
+        held.release.complete(Unit)
+        running.join()
+    }
+
+    @Test
+    fun aRemovedPurifierDoesNotComeBackWithAnOlderRead() = runTest {
+        val server = FakeServer()
+        val session = loadedSession(server, "p1", "p2")
+        server.on("DELETE /v1/purifiers/p1", Answer(204))
+        changeDuringRead(server, session, purifiers("p1", "p2"), purifiers("p2")) { assertNull(session.removeDevice("p1")) }
+        assertEquals("p2", session.devices.value.single().id)
+    }
+
+    @Test
+    fun aReplacedFilterDoesNotComeBackWithAnOlderRead() = runTest {
+        val server = FakeServer()
+        val session = loadedSession(server, "p1")
+        val replaced = Answer(200, "[${PURIFIER.replace("\"f1\"", "\"f2\"")}]")
+        server.on("POST /v1/purifiers/p1/replacements", Answer(201, PURIFIER))
+        changeDuringRead(server, session, purifiers("p1"), replaced) {
+            server.on("GET /v1/purifiers", Answer(500))
+            assertNull(session.replaceFilters(listOf("f1")))
+        }
+        assertEquals("f2", session.selectedDevice().filters.single().id)
+        assertEquals(DeviceLoadState.Ready, session.loadState.value)
+    }
+
+    /** The read after the undo fails, so only the older one brings a list. */
+    @Test
+    fun anUndoneReplacementDoesNotComeBackWithAnOlderRead() = runTest {
+        for (status in intArrayOf(200, 404)) {
+            val server = FakeServer()
+            val session = loadedSession(server, "p1")
+            server.on("GET /v1/purifiers/p1/replacements", Answer(200, HISTORY))
+            session.refresh()
+            server.on("DELETE /v1/purifiers/p1/replacements/r1", Answer(status, PURIFIER))
+            server.on("GET /v1/purifiers/p1/replacements", Answer(200, HISTORY), Answer(200, "[]"))
+            changeDuringRead(server, session, purifiers("p1")) {
+                server.on("GET /v1/purifiers", Answer(500))
+                assertNull(session.undoReplacement("p1", "r1"))
+                assertIs<DeviceLoadState.Failed>(session.loadState.value)
+            }
+            assertEquals(emptyList(), session.selectedDevice().replacementHistory)
+            assertEquals(DeviceLoadState.Ready, session.loadState.value)
+        }
+    }
+
+    @Test
+    fun theFailureOfANewerReadIsToldWhenOnlyAnOlderOneSucceeded() = runTest {
+        val server = FakeServer()
+        val session = loadedSession(server, "p1")
+        server.on("GET /v1/purifiers", purifiers("p1"), Answer(500))
+        val first = server.holdNext("GET /v1/purifiers")
+        val older = launch { session.refresh() }
+        first.arrived.await()
+        val second = server.holdNext("GET /v1/purifiers")
+        val newer = launch { session.refresh() }
+        second.arrived.await()
+        first.release.complete(Unit)
+        older.join()
+        second.release.complete(Unit)
+        newer.join()
+        assertIs<DeviceLoadState.Failed>(session.loadState.value)
+        assertEquals(1, session.devices.value.size)
+    }
+
+    @Test
+    fun removingTheLastPurifierDuringAFailedReadKeepsTheEmptyScreen() = runTest {
+        val server = FakeServer()
+        val session = loadedSession(server, "p1")
+        val reads = listOf<suspend () -> Unit>({ session.refreshOnReturn() }, { session.refresh() })
+        for (read in reads) {
+            server.on("GET /v1/purifiers", purifiers("p1"))
+            session.refresh()
+            server.on("DELETE /v1/purifiers/p1", Answer(204))
+            changeDuringRead(server, session, purifiers("p1"), Answer(500), read = read) { assertNull(session.removeDevice("p1")) }
+            assertEquals(emptyList(), session.devices.value)
+            assertTrue(assertIs<DeviceLoadState.Failed>(session.loadState.value).keepsEmptyList)
+        }
+    }
+
+    /** The failure was about the list with the purifier. */
+    @Test
+    fun removingTheLastPurifierAfterAFailedReadShowsTheEmptyScreen() = runTest {
+        val server = FakeServer()
+        val session = loadedSession(server, "p1")
+        server.on("GET /v1/purifiers", Answer(500))
+        session.refreshOnReturn()
+        assertIs<DeviceLoadState.Failed>(session.loadState.value)
+        server.on("DELETE /v1/purifiers/p1", Answer(204))
+        assertNull(session.removeDevice("p1"))
+        assertEquals(DeviceLoadState.Ready, session.loadState.value)
+    }
+
+    @Test
+    fun aReturnKeepsThePurifierThatStandsInForARemovedOne() = runTest {
+        val server = FakeServer()
+        val session = loadedSession(server, "p1", "p2")
+        session.select("p1")
+        server.on("GET /v1/purifiers", purifiers("p2"))
+        session.refresh()
+        assertEquals("p2", session.selectedDevice().id)
+        server.on("GET /v1/purifiers", purifiers("p3", "p2"))
+        session.refreshOnReturn()
+        assertEquals("p2", session.selectedDevice().id)
+    }
+
+    /** The wizard finished, but the list with its purifier has not arrived yet. */
+    @Test
+    fun aReturnStillWaitsForThePurifierOfTheWizard() = runTest {
+        val server = FakeServer()
+        val session = loadedSession(server, "p1")
+        session.selectAfterRefresh("p2")
+        server.on("GET /v1/purifiers", Answer(500), purifiers("p2", "p1"))
+        session.refreshOnReturn()
+        assertEquals("p1", session.selectedDevice().id)
+        session.refreshOnReturn()
+        assertEquals("p2", session.selectedDevice().id)
     }
 
     @Test
