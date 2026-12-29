@@ -175,7 +175,7 @@ internal fun FlowTestScreen(
                     if (!sensorBleSupported) {
                         NoticeText(state.message)
                     } else {
-                        SensorFailedBox(state.message) { if (label != null) connect(label) else test.chooseOtherSensor() }
+                        SensorFailedBox(state.message) { if (label != null) connect(label) else scan() }
                     }
                 }
                 else -> TestProgressCard(state, showsAmount)
