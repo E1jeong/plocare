@@ -23,9 +23,10 @@ class RegistrationStoreTest {
 
     @Test
     fun theProgressBelongsToOneRun() {
+        assertNull(store.open("run-1"))
         store.save("run-1", progress)
-        assertEquals(progress, RegistrationStore(settings).load("run-1"))
-        assertNull(store.load("run-2"))
+        assertEquals(progress, RegistrationStore(settings).open("run-1"))
+        assertNull(store.open("run-2"))
         store.save("run-2", RegistrationProgress(createdId = "p1"))
         assertNull(store.load("run-1"))
         store.clear()
@@ -34,7 +35,21 @@ class RegistrationStoreTest {
     }
 
     @Test
+    fun aRunThatEndedWritesNothing() {
+        store.open("run-1")
+        store.clear()
+        store.save("run-1", progress)
+        assertEquals(0, settings.size)
+
+        store.open("run-2")
+        store.save("run-2", progress)
+        store.save("run-1", RegistrationProgress(createdId = "p1"))
+        assertEquals(progress, store.load("run-2"))
+    }
+
+    @Test
     fun anUnreadableRecordCountsAsNone() {
+        store.open("run-1")
         store.save("run-1", progress)
         settings.putString(settings.keys.single(), "{")
         assertNull(store.load("run-1"))
@@ -56,6 +71,7 @@ class RegistrationStoreTest {
             try {
                 val api = koin.get<PloCareApi>()
                 api.sessions.save(AppSession("session-1", Long.MAX_VALUE))
+                store.open("run-1")
                 store.save("run-1", progress)
                 assertNotNull(store.load("run-1"))
                 leave(api)

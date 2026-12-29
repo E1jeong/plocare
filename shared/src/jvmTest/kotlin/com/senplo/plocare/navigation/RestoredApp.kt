@@ -45,7 +45,8 @@ internal class RestoredApp(private val test: ComposeUiTest) {
         private set
 
     /** On the phone, so it outlives the app. */
-    val registrations = RegistrationStore(MapSettings())
+    val stored = MapSettings()
+    val registrations = RegistrationStore(stored)
 
     /** Destinations since the last start, the first one included. */
     val visited = mutableListOf<NavDestination>()

@@ -467,6 +467,40 @@ class SettingsWizardRestoreTest {
         }
     }
 
+    /** The screen works on during its exit animation, so the running request still ends there. */
+    @Test
+    fun aRequestThatEndsAfterTheWizardWasLeftIsNotKept() {
+        for (call in listOf(CREATE, DELETE_FIRST)) runBlocking {
+            val settings = MapSettings()
+            val store = RegistrationStore(settings)
+            afterLostAnswer(store) { phone, purifiers ->
+                phone.finish("B-2")
+                val held = phone.server.holdNext(call)
+                val step = launch { phone.save() }
+                held.arrived.await()
+                assertEquals(1, settings.size)
+                store.clear()
+                held.release.complete(Unit)
+                step.join()
+                assertEquals(listOf("p2"), purifiers.ids)
+                assertEquals(0, settings.size, call)
+            }
+        }
+    }
+
+    @Test
+    fun theProgressIsStillKeptAfterARotation() = runBlocking {
+        val store = RegistrationStore(MapSettings())
+        afterLostAnswer(store) { phone, purifiers ->
+            phone.restore(appEnded = false)
+            phone.ready()
+            phone.finish("A-1")
+            assertEquals("p1", phone.save())
+            assertEquals("p1", store.load(assertNotNull(store.openRun))?.createdId)
+            assertEquals(listOf("p1"), purifiers.ids)
+        }
+    }
+
     /** Also when the end of the first wizard was not noticed. */
     @Test
     fun aNewWizardDoesNotTakeOverTheKeyOfAnotherOne() = afterLostAnswer { phone, purifiers ->

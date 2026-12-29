@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
@@ -492,6 +493,16 @@ internal class SetupTarget(
     val server: PurifierSetup,
 )
 
+/** One opened wizard and its progress, saved with the screen. Nothing is drawn from it, so it is no Compose state. */
+private class WizardRun(val id: String, var progress: RegistrationProgress = RegistrationProgress()) {
+    companion object {
+        val Saver = listSaver<WizardRun, String?>(
+            save = { run -> run.progress.let { listOf(run.id, it.key, it.createdId, it.obsoleteId) } },
+            restore = { (id, key, createdId, obsoleteId) -> WizardRun(id!!, RegistrationProgress(key, createdId, obsoleteId)) },
+        )
+    }
+}
+
 /**
  * The target of the wizard at [route]. A new purifier gets its ID while the wizard runs. When the wizard starts again
  * after that (Android restored it, the phone was rotated, or the flow test closed), it goes on with that purifier
@@ -508,24 +519,16 @@ internal fun ConsumerDeviceSession.setupTarget(
     registrations: RegistrationStore?,
     retryAfter: Duration = 5.seconds,
 ): SetupTarget {
-    val run = rememberSaveable { Uuid.random().toString() }
-    var createdId by rememberSaveable { mutableStateOf<String?>(null) }
-    var registrationKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var obsoleteId by rememberSaveable { mutableStateOf<String?>(null) }
-    fun restore(progress: RegistrationProgress) {
-        registrationKey = progress.key
-        createdId = progress.createdId
-        obsoleteId = progress.obsoleteId
-    }
+    val run = rememberSaveable(saver = WizardRun.Saver) { WizardRun(Uuid.random().toString()) }
     fun keep(progress: RegistrationProgress) {
-        registrations?.save(run, progress)
-        restore(progress)
+        registrations?.save(run.id, progress)
+        run.progress = progress
     }
-    remember { registrations?.load(run)?.let(::restore) }
+    remember { registrations?.open(run.id)?.let { run.progress = it } }
     // Only a purifier of an earlier start: in the same run another model can still replace it (PurifierSetup.save).
-    val earlierId = remember { createdId }
+    val earlierId = remember { run.progress.createdId }
     val server = remember(this) {
-        PurifierSetup(api, progress = RegistrationProgress(registrationKey, createdId, obsoleteId), onProgress = ::keep)
+        PurifierSetup(api, progress = run.progress, onProgress = ::keep)
     }
     if (earlierId == null) {
         val load by loadState.collectAsState()
@@ -542,7 +545,7 @@ internal fun ConsumerDeviceSession.setupTarget(
         val result = loadState.value
         if (result == DeviceLoadState.Ready) {
             purifier = repository.device(earlierId)
-            if (purifier == null) keep(RegistrationProgress(registrationKey, null, obsoleteId))
+            if (purifier == null) keep(run.progress.copy(createdId = null))
         }
         load = result
     }

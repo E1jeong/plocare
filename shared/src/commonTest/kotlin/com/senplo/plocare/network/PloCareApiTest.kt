@@ -343,18 +343,26 @@ class PloCareApiTest {
         }
     }
 
-    /** Another phone replaced the filter. The read after the refused [request] fails, so only the older one brings a list. */
+    /** Another phone replaced the filter. The read after the refused [request] fails, so only the older one, repeated, can bring a list. */
     private suspend fun TestScope.refusedDuringRead(request: suspend (FakeServer, ConsumerDeviceSession) -> Unit) {
-        val server = FakeServer()
-        val session = loadedSession(server, "p1")
         val replaced = Answer(200, "[${PURIFIER.replace("\"f1\"", "\"f2\"")}]")
-        changeDuringRead(server, session, purifiers("p1"), replaced) {
-            server.on("GET /v1/purifiers", Answer(500))
-            request(server, session)
-            assertIs<DeviceLoadState.Failed>(session.loadState.value)
+        for (repeated in listOf(replaced, Answer(500))) {
+            val server = FakeServer()
+            val session = loadedSession(server, "p1")
+            changeDuringRead(server, session, purifiers("p1"), repeated) {
+                server.on("GET /v1/purifiers", Answer(500))
+                request(server, session)
+                assertIs<DeviceLoadState.Failed>(session.loadState.value)
+            }
+            if (repeated == replaced) {
+                assertEquals("f2", session.selectedDevice().filters.single().id)
+                assertEquals(DeviceLoadState.Ready, session.loadState.value)
+            } else {
+                // The old filters are still shown, so the failure must be too.
+                assertEquals("f1", session.selectedDevice().filters.single().id)
+                assertIs<DeviceLoadState.Failed>(session.loadState.value)
+            }
         }
-        assertEquals("f2", session.selectedDevice().filters.single().id)
-        assertEquals(DeviceLoadState.Ready, session.loadState.value)
     }
 
     @Test
