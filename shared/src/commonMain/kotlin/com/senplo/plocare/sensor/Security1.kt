@@ -52,7 +52,7 @@ internal class Security1Handshake(
         checkStatus(sr1.int(1), "SessionResp1")
         val ctr = stream ?: throw IllegalStateException("command1 not sent")
         val token = sr1.bytes(3) ?: throw SensorSessionException("Device verify token missing")
-        if (!ctr.apply(token).contentEquals(clientPublic)) throw SensorSessionException("PoP mismatch")
+        if (!ctr.apply(token).contentEquals(clientPublic)) throw SensorCodeRefusedException("PoP mismatch")
         return ctr
     }
 
@@ -86,7 +86,10 @@ internal class Security1Handshake(
     }
 }
 
-class SensorSessionException(message: String, cause: Throwable? = null) : SensorException(message, cause)
+open class SensorSessionException(message: String, cause: Throwable? = null) : SensorException(message, cause)
+
+/** The label code is not the one of this sensor. A handshake that a lost link ended is only a [SensorSessionException]. */
+class SensorCodeRefusedException(message: String, cause: Throwable? = null) : SensorSessionException(message, cause)
 
 /**
  * AES-CTR keystream that continues across calls, with a 128-bit big-endian counter like mbedTLS.

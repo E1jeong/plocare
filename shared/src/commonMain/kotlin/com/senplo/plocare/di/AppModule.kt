@@ -7,6 +7,7 @@ import com.senplo.plocare.network.RegistrationStore
 import com.senplo.plocare.network.createPlatformHttpClient
 import com.senplo.plocare.notification.ReminderScheduler
 import com.senplo.plocare.notification.ReplacementReminders
+import com.senplo.plocare.sensor.SensorCodeStore
 import io.ktor.client.HttpClient
 import org.koin.core.context.startKoin
 import org.koin.core.module.Module
@@ -31,10 +32,13 @@ internal fun replacementReminders(): ReplacementReminders? =
 /** Null on platforms that bind no store (all but Android); the wizard then has only the saved state of its screen. */
 internal fun registrationStore(): RegistrationStore? = KoinPlatform.getKoinOrNull()?.getOrNull()
 
+/** Null on platforms without a safe place for the label codes (Web and JVM); the user then scans the label. */
+internal fun sensorCodeStore(): SensorCodeStore? = KoinPlatform.getKoinOrNull()?.getOrNull()
+
 /** Connects the app to `plocare-backend` at [baseUrl]; without this module the app shows sample data. */
 fun backendModule(baseUrl: String): Module = module {
-    // Signing out, deleting the account, and an expired session all end here.
     single {
+        // Signing out, deleting the account, and an expired session all end here.
         val sessions = SessionStore(
             get(),
             onCleared = {
@@ -42,7 +46,7 @@ fun backendModule(baseUrl: String): Module = module {
                 registrationStore()?.clear()
             },
         )
-        PloCareApi(get(), baseUrl, sessions)
+        PloCareApi(get(), baseUrl, sessions, getOrNull())
     }
 }
 

@@ -191,7 +191,10 @@ internal data class SettingsDraft(
     val registered: Boolean = false,
     /** Optional; the filters start today without an answer. */
     val lastReplacement: LastReplacement? = null,
-)
+) {
+    // Keep the label PoP and the Wi-Fi password out of logs.
+    override fun toString(): String = "SettingsDraft(step=$step)"
+}
 
 /** A registered purifier has its own filter dates, which replacement records change. */
 internal val SettingsDraft.asksLastReplacement: Boolean get() = serverSetup && purifier == null
@@ -602,4 +605,6 @@ internal object CompletedSettingsStore {
     fun save(key: String, draft: SettingsDraft) {
         drafts[key] = draft.copy(step = SettingsStep.PURIFIER)
     }
+
+    fun clear() = drafts.clear()
 }

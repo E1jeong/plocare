@@ -51,6 +51,9 @@ open class SensorException(message: String, cause: Throwable? = null) : Exceptio
 
 class SensorProtocolException(message: String) : SensorException(message)
 
+/** The sensor answered a request with the GATT error of a refused one; the link was up. */
+class SensorRequestRefusedException(cause: Throwable? = null) : SensorException("Sensor refused the request", cause)
+
 /** The sensor did not advertise within the scan timeout. */
 class SensorNotFoundException(name: String) : SensorException("$name is not advertising")
 

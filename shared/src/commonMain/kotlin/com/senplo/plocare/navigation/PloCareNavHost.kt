@@ -13,9 +13,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.senplo.plocare.di.registrationStore
+import com.senplo.plocare.di.sensorCodeStore
 import com.senplo.plocare.network.PloCareApi
 import com.senplo.plocare.network.RegistrationStore
 import com.senplo.plocare.network.toRequest
+import com.senplo.plocare.sensor.SensorCodeStore
 import com.senplo.plocare.ui.consumer.DeviceLoadState
 import com.senplo.plocare.ui.login.LoginScreen
 import com.senplo.plocare.ui.login.PartnerSignupScreen
@@ -23,6 +25,7 @@ import com.senplo.plocare.ui.settings.CompletedSettingsStore
 import com.senplo.plocare.ui.settings.FlowTestScreen
 import com.senplo.plocare.ui.settings.flowTestShowsAmount
 import com.senplo.plocare.ui.settings.SettingsWizardScreen
+import com.senplo.plocare.ui.settings.StoredSensorCodes
 import com.senplo.plocare.ui.settings.settingsKey
 import com.senplo.plocare.ui.splash.SplashScreen
 import com.senplo.plocare.ui.theme.AppAudience
@@ -35,6 +38,7 @@ fun PloCareNavHost(
     onAudienceChange: (AppAudience) -> Unit = {},
     api: PloCareApi? = null,
     registrations: RegistrationStore? = remember { registrationStore() },
+    sensorCodes: SensorCodeStore? = remember { sensorCodeStore() },
 ) {
     // The process can outlive its activity or wait in the background, and with it a session that expired meanwhile.
     // This clears it at the start and at every return; the effect below then leaves the Consumer screens.
@@ -45,6 +49,8 @@ fun PloCareNavHost(
     LaunchedEffect(api, navController) {
         api?.sessions?.session?.collect { session ->
             if (session == null && navController.showsConsumer()) {
+                // Its drafts can hold a label code.
+                CompletedSettingsStore.clear()
                 navController.leaveForLogin()
             }
         }
@@ -151,6 +157,7 @@ fun PloCareNavHost(
                     purifierLoad = target?.load ?: DeviceLoadState.Ready,
                     onRetryPurifier = { target?.retry?.invoke() },
                     catalog = session?.catalog,
+                    sensorCodes = sensorCodes.takeIf { session != null },
                     onOpenFlowTest = { deviceTitle ->
                         navController.navigate(
                             Route.FlowTest(
@@ -178,6 +185,13 @@ fun PloCareNavHost(
             }
             val device = session?.loadedDevice(route.purifierId)
             val draft = CompletedSettingsStore.get(route.settingsKey)
+            val codes = remember(session, sensorCodes) {
+                if (session == null || sensorCodes == null || route.purifierId == NEW_PURIFIER_ID) {
+                    null
+                } else {
+                    StoredSensorCodes(sensorCodes, route.purifierId) { session.readSensors(route.purifierId) }
+                }
+            }
             PloCareTheme(audience = audience) {
                 FlowTestScreen(
                     deviceTitle = route.deviceTitle,
@@ -193,6 +207,7 @@ fun PloCareNavHost(
                     onCalibrate = api?.let { server ->
                         { sensorId, measured -> server.calibrate(sensorId, measured.toRequest()).kvMlMin }
                     },
+                    codes = codes,
                 )
             }
         }

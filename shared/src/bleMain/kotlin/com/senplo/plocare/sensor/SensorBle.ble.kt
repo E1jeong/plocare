@@ -2,6 +2,7 @@ package com.senplo.plocare.sensor
 
 import com.juul.kable.DiscoveredCharacteristic
 import com.juul.kable.Filter
+import com.juul.kable.GattStatusException
 import com.juul.kable.Peripheral
 import com.juul.kable.Scanner
 import com.juul.kable.UnmetRequirementException
@@ -79,7 +80,13 @@ private class KableSensorLink(
 ) : SensorLink {
     override suspend fun exchange(endpoint: String, request: ByteArray): ByteArray {
         val characteristic = endpoints[endpoint] ?: throw SensorException("Endpoint $endpoint not found")
-        peripheral.write(characteristic, request, WriteType.WithResponse)
+        try {
+            peripheral.write(characteristic, request, WriteType.WithResponse)
+        } catch (e: GattStatusException) {
+            // Any other status can come from the phone or a lost link. Kable gives no status on iOS.
+            if (e.status == GATT_INVALID_PDU) throw SensorRequestRefusedException(e)
+            throw e
+        }
         return peripheral.read(characteristic)
     }
 
@@ -89,6 +96,7 @@ private class KableSensorLink(
     }
 }
 
+private const val GATT_INVALID_PDU = 4
 private const val CONNECT_ATTEMPTS = 3
 private val CONNECT_RETRY_DELAY = 500.milliseconds
 private val SERVICE_UUID = Uuid.parse(SensorProtocol.SERVICE_UUID)

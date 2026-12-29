@@ -62,6 +62,8 @@ internal class FakeSensor(
     private val refusedApplies: Int = 0,
     /** Null for firmware without `IDENTIFY`. */
     private val identify: FakeIdentify? = FakeIdentify.WORKS,
+    /** The link ends while the sensor checks the PoP. */
+    private val dropsHandshake: Boolean = false,
 ) : SensorLink {
     private var usageReads = 0
     private var calibrating = false
@@ -109,11 +111,12 @@ internal class FakeSensor(
             stream = CtrStream(cipher, DEVICE_RANDOM)
             return sessionResp0(DEVICE_PUBLIC, DEVICE_RANDOM)
         }
+        if (dropsHandshake) throw SensorException("link lost")
         val verify = payload.message(22)!!.bytes(2)!!
         val ctr = stream!!
         if (!ctr.apply(verify).contentEquals(DEVICE_PUBLIC)) {
             // Firmware 0.2.0 answers a wrong PoP with a GATT error on this write.
-            throw IllegalStateException("GATT_INVALID_PDU")
+            throw SensorRequestRefusedException()
         }
         return sessionResp1(ctr.apply(clientPublic))
     }

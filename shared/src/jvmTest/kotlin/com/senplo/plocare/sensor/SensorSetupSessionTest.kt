@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SensorSetupSessionTest {
@@ -94,12 +95,19 @@ class SensorSetupSessionTest {
     @Test
     fun wrongPopAndOldFirmwareCloseTheLink(): Unit = runBlocking {
         val wrongPop = Links { FakeSensor("99999999") }
-        assertFailsWith<SensorSessionException> { SensorSetupSession(wrongPop::connect).connect(label) }
+        assertFailsWith<SensorCodeRefusedException> { SensorSetupSession(wrongPop::connect).connect(label) }
         assertTrue(wrongPop.opened.single().closed)
 
         val oldFirmware = Links { FakeSensor("abcd1234", protoVer = """{"prov":{"ver":"v1.1","sec_ver":1}}""") }
         assertFailsWith<UnsupportedSensorException> { SensorSetupSession(oldFirmware::connect).connect(label) }
         assertTrue(oldFirmware.opened.single().closed)
+    }
+
+    @Test
+    fun aLinkLostInTheHandshakeIsNoRefusedCode(): Unit = runBlocking {
+        val lost = Links { FakeSensor("abcd1234", dropsHandshake = true) }
+        val error = assertFailsWith<SensorSessionException> { SensorSetupSession(lost::connect).connect(label) }
+        assertFalse(error is SensorCodeRefusedException)
     }
 
     @Test

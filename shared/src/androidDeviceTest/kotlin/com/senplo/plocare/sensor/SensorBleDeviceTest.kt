@@ -46,7 +46,7 @@ class SensorBleDeviceTest {
     @Test
     fun wrongPopIsRejectedAndSensorAdvertisesAgain(): Unit = runBlocking {
         val client = SensorClient(connectSensor(name, 30.seconds))
-        assertFailsWith<SensorSessionException> { client.startSession(if (pop == "00000000") "11111111" else "00000000") }
+        assertFailsWith<SensorCodeRefusedException> { client.startSession(if (pop == "00000000") "11111111" else "00000000") }
         delay(2_000)
         // The client closed the link after the failure, so the sensor must be connectable again.
         val again = SensorClient(connectSensor(name, 30.seconds))

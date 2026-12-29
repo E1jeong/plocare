@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import com.senplo.plocare.domain.filter.PurifierSensor
 import com.senplo.plocare.sensor.CalibrationLostException
 import com.senplo.plocare.sensor.SensorCalibration
+import com.senplo.plocare.sensor.SensorCodeRefusedException
 import com.senplo.plocare.sensor.SensorLabel
 import com.senplo.plocare.sensor.SensorProtocol
 import com.senplo.plocare.sensor.SensorSetupSession
@@ -54,6 +55,9 @@ internal fun flowTestResult(start: SensorUsage, end: SensorUsage): FlowTestResul
 }
 
 internal sealed interface FlowTestState {
+    /** Looks for the stored label code of the registered sensor. */
+    data object LookingUp : FlowTestState
+
     data object NeedsSensor : FlowTestState
 
     data class Connecting(val sensorName: String) : FlowTestState
@@ -74,7 +78,8 @@ internal sealed interface FlowTestState {
 /**
  * The 1-minute flow test on one sensor. [sensors] gives the registered sensors of the purifier; when there are any,
  * only they are accepted, because the result is shown for this purifier. They are read again for every connection and
- * test, because the purifier list can arrive after this screen.
+ * test, because the purifier list can arrive after this screen. [codes] are the stored label codes of the purifier;
+ * null leaves only the scan.
  */
 @Stable
 internal class FlowTestController(
@@ -82,20 +87,53 @@ internal class FlowTestController(
     private val sensors: () -> List<PurifierSensor> = { emptyList() },
     private val duration: Duration = FLOW_TEST_MILLIS.milliseconds,
     private val pollInterval: Duration = 3.seconds,
+    private val codes: StoredSensorCodes? = null,
 ) {
-    var state by mutableStateOf<FlowTestState>(FlowTestState.NeedsSensor)
+    // The scan step would ask for the camera, so it waits for the lookup.
+    var state by mutableStateOf(if (codes == null) FlowTestState.NeedsSensor else FlowTestState.LookingUp)
+        private set
+
+    /** Whether the user can scan another label from here; a running test is stopped first. */
+    val canChooseSensor: Boolean
+        get() = when (state) {
+            FlowTestState.NeedsSensor, is FlowTestState.Running, FlowTestState.Finishing -> false
+            // `다시 시도` leads to the scan already.
+            is FlowTestState.Failed -> label != null
+            else -> true
+        }
+
+    /** Why the user has to scan; null when nothing went wrong. */
+    var scanReason by mutableStateOf<String?>(null)
         private set
 
     var label: SensorLabel? = null
         private set
 
-    /** Connects and reads the usage once, so that a sensor without this function says so before the water runs. */
-    suspend fun connect(label: SensorLabel) {
-        if (refusesOtherSensor(label)) return
+    private var codeStored = false
+
+    /** The stored label of the registered sensor; without one the user has to scan. */
+    suspend fun findStored(): SensorLabel? {
+        state = FlowTestState.LookingUp
+        val lookup = codes?.find()
+        if (lookup is StoredSensorCodes.Lookup.Found) return lookup.label
+        chooseOtherSensor()
+        if (lookup == StoredSensorCodes.Lookup.Unconfirmed) scanReason = SENSOR_UNCONFIRMED_MESSAGE
+        return null
+    }
+
+    /**
+     * Connects and reads the usage once, so that a sensor without this function says so before the water runs.
+     * [stored] is true for a label from [findStored], which checked it with a list that [sensors] may not have yet.
+     */
+    suspend fun connect(label: SensorLabel, stored: Boolean = false) {
+        this.label = null
+        if (!stored && refusesOtherSensor(label)) return
         this.label = label
+        codeStored = stored
         state = FlowTestState.Connecting(label.name)
-        guarded {
+        guarded(label) {
             setup.connect(label)
+            storeCode(label)
             state = if (setup.usage(label).detectionRunning) {
                 FlowTestState.Ready
             } else {
@@ -108,8 +146,9 @@ internal class FlowTestController(
         val label = label ?: return
         if (refusesOtherSensor(label)) return
         state = FlowTestState.Running(0L, null)
-        guarded {
+        guarded(label) {
             val start = setup.usage(label)
+            storeCode(label)
             val started = TimeSource.Monotonic.markNow()
             var waterFlowing: Boolean? = start.waterFlowing
             coroutineScope {
@@ -138,11 +177,22 @@ internal class FlowTestController(
 
     fun chooseOtherSensor() {
         label = null
+        scanReason = null
         state = FlowTestState.NeedsSensor
     }
 
-    fun fail(message: String) {
+    /** [label] is the sensor that the next attempt connects to. */
+    fun fail(message: String, label: SensorLabel? = this.label) {
+        this.label = label
         state = FlowTestState.Failed(message)
+    }
+
+    /** The sensor accepted [label]. Without a list yet, the next test stores its code. */
+    private suspend fun storeCode(label: SensorLabel) {
+        val registered = sensors()
+        if (codes == null || codeStored || registered.none { it.hasName(label.name) }) return
+        codes.save(label, registered)
+        codeStored = true
     }
 
     private fun refusesOtherSensor(label: SensorLabel): Boolean {
@@ -152,16 +202,27 @@ internal class FlowTestController(
         return true
     }
 
-    private suspend fun guarded(block: suspend () -> Unit) {
+    private suspend fun guarded(label: SensorLabel, block: suspend () -> Unit) {
         try {
             block()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            state = FlowTestState.Failed(e.sensorFailureMessage())
+            if (e is SensorCodeRefusedException && codes?.deleteRefused(label) == true) {
+                chooseOtherSensor()
+                scanReason = STORED_CODE_REFUSED_MESSAGE
+            } else {
+                state = FlowTestState.Failed(e.sensorFailureMessage())
+            }
         }
     }
 }
+
+internal const val STORED_CODE_REFUSED_MESSAGE =
+    "저장해 둔 라벨 코드를 센서가 받지 않아서 지웠어요. 센서 라벨을 다시 비춰 주세요."
+
+internal const val SENSOR_UNCONFIRMED_MESSAGE =
+    "서버에서 이 정수기의 센서를 확인하지 못했어요. 인터넷에 연결한 뒤 이 화면을 다시 열거나, 센서 라벨을 비춰 주세요."
 
 /** The sensor name is `SENPLO_` and the last 3 bytes of the MAC address that the server has. */
 internal fun PurifierSensor.hasName(name: String): Boolean = bluetoothName == name.uppercase()

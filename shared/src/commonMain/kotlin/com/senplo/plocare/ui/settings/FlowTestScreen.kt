@@ -82,12 +82,14 @@ internal fun FlowTestScreen(
     showsAmount: Boolean? = true,
     /** Sends a calibration of the sensor with this server ID and returns the flow rate in mL/min. */
     onCalibrate: (suspend (sensorId: String, SensorCalibration) -> Int)? = null,
+    /** Stored label codes of a purifier that the server has; null leaves only the scan. */
+    codes: StoredSensorCodes? = null,
 ) {
     val colors = PloCareColor
     val typography = PloCareTheme.typography
     val setup = remember { SensorSetupSession() }
     DisposableEffect(setup) { onDispose { setup.release() } }
-    val test = rememberFlowTestController(setup, sensors)
+    val test = rememberFlowTestController(setup, sensors, codes = codes)
     val bluetooth = rememberBluetoothPermission()
     val scope = rememberCoroutineScope()
     var job by remember { mutableStateOf<Job?>(null) }
@@ -103,13 +105,23 @@ internal fun FlowTestScreen(
         }
     }
 
-    fun connect(label: SensorLabel) = bluetooth.request { granted ->
-        if (granted) start { test.connect(label) } else test.fail(BLE_PERMISSION_MESSAGE)
+    fun connect(label: SensorLabel, stored: Boolean = false) = bluetooth.request { granted ->
+        if (granted) start { test.connect(label, stored) } else test.fail(BLE_PERMISSION_MESSAGE, label)
     }
 
-    // The label of a finished setup is still in memory; otherwise the user scans it again.
+    fun scan() {
+        start { }
+        test.chooseOtherSensor()
+    }
+
+    // The label of a finished setup is still in memory; otherwise its code can be stored on the phone.
     LaunchedEffect(Unit) {
-        if (!sensorBleSupported) test.fail(BLE_UNSUPPORTED_MESSAGE) else draft?.sensorLabel()?.let(::connect)
+        val label = draft?.sensorLabel()
+        when {
+            !sensorBleSupported -> test.fail(BLE_UNSUPPORTED_MESSAGE)
+            label != null -> connect(label)
+            else -> start { test.findStored()?.let { connect(it, stored = true) } }
+        }
     }
 
     fun goBack() {
@@ -154,7 +166,8 @@ internal fun FlowTestScreen(
             }
 
             when (state) {
-                FlowTestState.NeedsSensor -> SensorPickerCard(sensors, onLabel = ::connect)
+                FlowTestState.LookingUp -> SensorWorkingBox("이 정수기의 센서를 확인하고 있어요")
+                FlowTestState.NeedsSensor -> SensorPickerCard(sensors, test.scanReason, onLabel = { connect(it) })
                 is FlowTestState.Connecting -> SensorWorkingBox("센서 ${state.sensorName}와 연결하고 있어요")
                 is FlowTestState.Failed -> {
                     val label = test.label
@@ -162,12 +175,12 @@ internal fun FlowTestScreen(
                         NoticeText(state.message)
                     } else {
                         SensorFailedBox(state.message) { if (label != null) connect(label) else test.chooseOtherSensor() }
-                        if (label != null) {
-                            FallbackRow(title = "다른 센서인가요?", action = "센서 라벨 다시 비추기", onClick = test::chooseOtherSensor)
-                        }
                     }
                 }
                 else -> TestProgressCard(state, showsAmount)
+            }
+            if (sensorBleSupported && test.canChooseSensor) {
+                FallbackRow(title = "다른 센서인가요?", action = "센서 라벨 다시 비추기", onClick = ::scan)
             }
 
             val sensorId = test.label?.let { label -> sensors.find { it.hasName(label.name) } }?.id
@@ -229,17 +242,26 @@ internal fun rememberFlowTestController(
     setup: SensorSetupSession,
     sensors: List<PurifierSensor>,
     duration: Duration = FLOW_TEST_MILLIS.milliseconds,
+    codes: StoredSensorCodes? = null,
 ): FlowTestController {
     val current by rememberUpdatedState(sensors)
-    return remember(setup) { FlowTestController(setup, { current }, duration) }
+    return remember(setup) { FlowTestController(setup, { current }, duration, codes = codes) }
 }
 
-/** The label code is never stored, so a sensor is identified by its label again. */
+/** Identifies a sensor by its label. [reason] tells why the user has to scan although the label was scanned before. */
 @Composable
-private fun SensorPickerCard(sensors: List<PurifierSensor>, onLabel: (SensorLabel) -> Unit) {
+private fun SensorPickerCard(sensors: List<PurifierSensor>, reason: String?, onLabel: (SensorLabel) -> Unit) {
     var nearbyOpen by rememberSaveable { mutableStateOf(false) }
     TestCard {
         Text(text = "센서 라벨의 QR을 비춰 주세요", style = PloCareTheme.typography.titleMid, color = PloCareColor.TextMain)
+        reason?.let {
+            Text(
+                text = it,
+                style = PloCareTheme.typography.labelLarge,
+                color = PloCareColor.TextMain,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
         if (sensors.isNotEmpty()) {
             NoticeText("이 정수기에 등록한 센서: ${sensors.joinToString(", ") { it.bluetoothName }}")
         }

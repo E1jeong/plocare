@@ -6,6 +6,7 @@ import com.senplo.plocare.domain.filter.DashboardFixtures
 import com.senplo.plocare.domain.filter.PURIFIER_NAME_LIMIT
 import com.senplo.plocare.domain.filter.PurifierDevice
 import com.senplo.plocare.domain.filter.PurifierRepository
+import com.senplo.plocare.domain.filter.PurifierSensor
 import com.senplo.plocare.domain.filter.ReplacementSource
 import com.senplo.plocare.domain.filter.VisitTicket
 import com.senplo.plocare.navigation.CONSUMER_DEVICE_ID_KEY
@@ -113,6 +114,12 @@ class ConsumerDeviceSession(
      * failure counts when a read that started later succeeded before it.
      */
     suspend fun refresh(at: Instant = Clock.System.now()) = read(at, isReturn = false)
+
+    /** The sensors that the server lists for a purifier now; null when it did not answer. */
+    suspend fun readSensors(id: String): List<PurifierSensor>? {
+        refresh()
+        return if (loadState.value == DeviceLoadState.Ready) repository.device(id)?.sensors.orEmpty() else null
+    }
 
     private suspend fun read(at: Instant, isReturn: Boolean) {
         if (server == null) {

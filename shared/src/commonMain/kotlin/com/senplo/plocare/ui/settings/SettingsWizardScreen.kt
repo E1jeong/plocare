@@ -62,6 +62,7 @@ import com.senplo.plocare.domain.filter.MakerGroup
 import com.senplo.plocare.navigation.Route
 import com.senplo.plocare.scanner.CodeScannerView
 import com.senplo.plocare.sensor.NearbySensor
+import com.senplo.plocare.sensor.SensorCodeStore
 import com.senplo.plocare.sensor.SensorSetupSession
 import com.senplo.plocare.sensor.isValidModelCode
 import com.senplo.plocare.sensor.rememberBluetoothPermission
@@ -114,6 +115,8 @@ fun SettingsWizardScreen(
     purifierLoad: DeviceLoadState = DeviceLoadState.Ready,
     onRetryPurifier: suspend () -> Unit = {},
     catalog: ModelCatalogStore? = null,
+    /** Null without a server or a safe place for the label codes. */
+    sensorCodes: SensorCodeStore? = null,
 ) {
     SettingsWizard(
         context = context,
@@ -122,6 +125,7 @@ fun SettingsWizardScreen(
         onOpenFlowTest = onOpenFlowTest,
         server = server,
         catalog = catalog,
+        sensorCodes = sensorCodes,
         purifier = purifier,
         purifierLoad = purifierLoad,
         onRetryPurifier = onRetryPurifier,
@@ -173,6 +177,7 @@ internal fun SettingsWizard(
     server: PurifierSetup? = null,
     /** Null without a server; every model then resolves to the sample. */
     catalog: ModelCatalogStore? = null,
+    sensorCodes: SensorCodeStore? = null,
     purifier: PurifierDevice? = null,
     purifierLoad: DeviceLoadState = DeviceLoadState.Ready,
     onRetryPurifier: suspend () -> Unit = {},
@@ -219,8 +224,8 @@ internal fun SettingsWizard(
     suspend fun PurifierSetup.register(label: SensorLabel, claim: CreateClaimResponse) {
         task = SensorTask.Working(SensorRequest.Register)
         try {
-            setup.writeClaim(label, claim.claimToken)
-            awaitRegistration(claim.claimId)
+            val id = checkNotNull(purifierId) { "The claim is for a saved purifier" }
+            registerSensor(setup, label, claim, id, draft.purifier?.sensors.orEmpty(), sensorCodes)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -256,7 +261,7 @@ internal fun SettingsWizard(
             job = scope.launch {
                 task = try {
                     val accepted = when (request) {
-                        is SensorRequest.Connect -> setup.connect(label) {
+                        is SensorRequest.Connect -> setup.connect(label, draft.purifier, sensorCodes) {
                             if (task == SensorTask.Working(request)) task = SensorTask.Working(request, found = true)
                         }.let { true }
                         is SensorRequest.Model -> setup.writeModel(label, request.code)

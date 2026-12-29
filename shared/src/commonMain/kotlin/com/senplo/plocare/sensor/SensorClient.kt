@@ -46,8 +46,10 @@ class SensorClient(
                 link.exchange(SensorProtocol.EP_SESSION, cmd1)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: SensorRequestRefusedException) {
                 // Firmware 0.2.0 answers a wrong PoP with a GATT error on this write (GATT_INVALID_PDU on Android).
+                throw SensorCodeRefusedException("Sensor refused the label PoP", e)
+            } catch (e: Exception) {
                 throw SensorSessionException("Sensor rejected the session; check the label PoP", e)
             }
             stream = handshake.finish(r1)

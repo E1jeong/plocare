@@ -4,6 +4,7 @@ import com.russhwolf.settings.MapSettings
 import com.russhwolf.settings.Settings
 import com.senplo.plocare.auth.AppSession
 import com.senplo.plocare.auth.SessionStore
+import com.senplo.plocare.sensor.SensorCodeStore
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -26,7 +27,11 @@ internal class HeldRequest {
 }
 
 /** Scripted server: answers by `METHOD /path?query` and records what it was sent. */
-internal class FakeServer(settings: Settings = MapSettings(), signedIn: Boolean = true) {
+internal class FakeServer(
+    settings: Settings = MapSettings(),
+    signedIn: Boolean = true,
+    sensorCodes: SensorCodeStore? = null,
+) {
     val answers = mutableMapOf<String, ArrayDeque<Answer>>()
     val calls = mutableListOf<String>()
     // The screens read several routes at once.
@@ -70,7 +75,7 @@ internal class FakeServer(settings: Settings = MapSettings(), signedIn: Boolean 
             },
         ),
     )
-    val api = PloCareApi(client, "http://server:3000/", sessions)
+    val api = PloCareApi(client, "http://server:3000/", sessions, sensorCodes)
 
     init {
         if (signedIn) sessions.save(AppSession("session-1", NOW + 100))

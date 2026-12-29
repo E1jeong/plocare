@@ -5,6 +5,8 @@ import com.russhwolf.settings.SharedPreferencesSettings
 import com.senplo.plocare.network.RegistrationStore
 import com.senplo.plocare.notification.AndroidReminderScheduler
 import com.senplo.plocare.notification.ReminderScheduler
+import com.senplo.plocare.sensor.KeystoreSecretStorage
+import com.senplo.plocare.sensor.SensorCodeStore
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
@@ -17,4 +19,5 @@ actual val platformModule: Module = module {
         val preferences = get<Context>().getSharedPreferences("plocare.registration", Context.MODE_PRIVATE)
         RegistrationStore(SharedPreferencesSettings(preferences, commit = true))
     }
+    single { SensorCodeStore(KeystoreSecretStorage(get())) }
 }

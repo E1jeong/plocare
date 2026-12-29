@@ -3,6 +3,7 @@ package com.senplo.plocare.network
 import com.senplo.plocare.auth.AppSession
 import com.senplo.plocare.auth.GoogleUser
 import com.senplo.plocare.auth.SessionStore
+import com.senplo.plocare.sensor.SensorCodeStore
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
@@ -40,6 +41,11 @@ class PloCareApi(
     private val client: HttpClient,
     baseUrl: String,
     val sessions: SessionStore,
+    /**
+     * Goes with the user's own sign-out, account, and purifiers. An expired or refused session keeps it, because the user
+     * comes back to the same sensors.
+     */
+    private val sensorCodes: SensorCodeStore? = null,
 ) {
     private val baseUrl = baseUrl.trimEnd('/')
 
@@ -59,6 +65,7 @@ class PloCareApi(
             // The local sign-out below does not depend on the server.
         } finally {
             sessions.clear()
+            sensorCodes?.clear()
         }
     }
 
@@ -66,6 +73,7 @@ class PloCareApi(
     suspend fun deleteAccount() {
         authorized(HttpMethod.Delete, "/v1/auth/account")
         sessions.clear()
+        sensorCodes?.clear()
     }
 
     suspend fun catalogModels(): List<CatalogModelResponse> = authorized(HttpMethod.Get, "/v1/catalog/models").read()
@@ -80,7 +88,14 @@ class PloCareApi(
 
     /** With [ifNoSensor] a purifier with a sensor stays, and the server answers `409` with [PURIFIER_HAS_SENSOR]. */
     suspend fun deletePurifier(id: String, ifNoSensor: Boolean = false) {
-        authorized(HttpMethod.Delete, "/v1/purifiers/$id" + if (ifNoSensor) "?if_no_sensor=true" else "")
+        try {
+            authorized(HttpMethod.Delete, "/v1/purifiers/$id" + if (ifNoSensor) "?if_no_sensor=true" else "")
+        } catch (e: ApiException.Status) {
+            // The answer to an earlier deletion can be lost.
+            if (e.code == HttpStatusCode.NotFound.value) sensorCodes?.deletePurifier(id)
+            throw e
+        }
+        sensorCodes?.deletePurifier(id)
     }
 
     suspend fun usage(purifierId: String): PurifierUsageResponse =
