@@ -89,6 +89,19 @@ class StoredSensorCodesTest {
     }
 
     @Test
+    fun aListWithAnotherSensorLeadsToTheScan(): Unit = runBlocking {
+        var shown = emptyList<PurifierSensor>()
+        val test = FlowTestController(setup(), { shown }, duration = 50.milliseconds, codes = StoredSensorCodes(codes, "p1") { null })
+        test.connect(label)
+        shown = listOf(PurifierSensor("d2", "A1B2C3000001"))
+        test.run()
+        assertIs<FlowTestState.Failed>(test.state)
+        // `다시 시도` scans when there is no label.
+        assertNull(test.label)
+        assertNull(storage.value)
+    }
+
+    @Test
     fun aStoredCodeNeedsNoScan(): Unit = runBlocking {
         codes.save(label, "p1", listed.map { it.bluetoothName })
         // The screen still shows an older list.

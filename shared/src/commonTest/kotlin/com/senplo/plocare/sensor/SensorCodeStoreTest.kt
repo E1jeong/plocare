@@ -6,6 +6,10 @@ import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.FakeServer
 import com.senplo.plocare.network.NOW
 import com.senplo.plocare.network.PloCareApi
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -89,6 +93,20 @@ class SensorCodeStoreTest {
         storage.value = "{"
         assertFalse(codes.hasCodeFor("p1"))
         assertNull(storage.value)
+    }
+
+    @Test
+    fun aSaveThatWaitedForADeletionBringsNothingBack() = runTest {
+        val slow = SensorCodeStore(storage, StandardTestDispatcher(testScheduler))
+        for (deletion in listOf<suspend () -> Unit>({ slow.clear() }, { slow.deletePurifier("p1") })) {
+            joinAll(
+                launch(start = CoroutineStart.UNDISPATCHED) { deletion() },
+                launch(start = CoroutineStart.UNDISPATCHED) { slow.save(first, "p1", listOf(first.name)) },
+            )
+            assertNull(storage.value)
+        }
+        slow.save(first, "p1", listOf(first.name))
+        assertEquals(first, slow.find("p1", listOf(first.name)))
     }
 
     /** Two purifiers with a stored code, and what is left of it after [action]. */

@@ -106,7 +106,7 @@ internal class FlowTestController(
     var scanReason by mutableStateOf<String?>(null)
         private set
 
-    var label: SensorLabel? = null
+    var label by mutableStateOf<SensorLabel?>(null)
         private set
 
     private var codeStored = false
@@ -198,6 +198,7 @@ internal class FlowTestController(
     private fun refusesOtherSensor(label: SensorLabel): Boolean {
         val registered = sensors()
         if (registered.isEmpty() || registered.any { it.hasName(label.name) }) return false
+        this.label = null
         state = FlowTestState.Failed(otherSensorMessage(registered))
         return true
     }

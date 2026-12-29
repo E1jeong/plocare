@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlin.concurrent.Volatile
 
 /** One text that the platform keeps encrypted on this phone only. Every call can block and can throw. */
 interface SecretStorage {
@@ -38,6 +39,10 @@ class SensorCodeStore(
 
     private val mutex = Mutex()
 
+    /** Counts the deletions by the user, so that a save that waited for one does not bring the code back. */
+    @Volatile
+    private var deletions = 0
+
     suspend fun hasCodeFor(purifierId: String): Boolean = locked { load().any { it.purifierId == purifierId } }
 
     /**
@@ -54,7 +59,12 @@ class SensorCodeStore(
      * Call only after the sensor accepted the code of [label]. [replaces] deletes the codes of the earlier sensors of
      * this purifier.
      */
-    suspend fun save(label: SensorLabel, purifierId: String, listed: List<String>, replaces: Boolean = false): Unit = locked {
+    suspend fun save(label: SensorLabel, purifierId: String, listed: List<String>, replaces: Boolean = false) {
+        val before = deletions
+        locked { if (deletions == before) put(label, purifierId, listed, replaces) }
+    }
+
+    private fun put(label: SensorLabel, purifierId: String, listed: List<String>, replaces: Boolean) {
         val entries = load()
         val (same, other) = entries.partition { it.purifierId == purifierId }
         val known = same.flatMap { it.knownSensors } + listed + label.name
@@ -68,10 +78,16 @@ class SensorCodeStore(
     suspend fun deleteRefused(label: SensorLabel): Boolean = locked { delete { it.sensor == label.name && it.code == label.pop } }
 
     suspend fun deletePurifier(purifierId: String) {
-        locked { delete { it.purifierId == purifierId } }
+        locked {
+            deletions++
+            delete { it.purifierId == purifierId }
+        }
     }
 
-    suspend fun clear(): Unit = locked { drop() }
+    suspend fun clear(): Unit = locked {
+        deletions++
+        drop()
+    }
 
     private fun delete(matches: (Entry) -> Boolean): Boolean {
         val entries = load()
