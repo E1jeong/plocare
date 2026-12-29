@@ -35,7 +35,10 @@ data class PurifierSetupInput(
     val catalog: PurifierModelCatalogEntry? = null,
 )
 
-/** How far the registration of a new purifier got; at most one value is set. The wizard saves it with the screen. */
+/**
+ * How far the registration of a new purifier got; at most one value is set. The wizard saves it with the screen and in
+ * [RegistrationStore].
+ */
 data class RegistrationProgress(
     /** Key of a registration without an answer; the server may have registered the purifier. */
     val key: String? = null,

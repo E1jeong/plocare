@@ -31,6 +31,7 @@ import com.senplo.plocare.network.PloCareApi
 import com.senplo.plocare.network.PurifierServer
 import com.senplo.plocare.network.PurifierSetup
 import com.senplo.plocare.network.RegistrationProgress
+import com.senplo.plocare.network.RegistrationStore
 import com.senplo.plocare.network.serverFailureMessage
 import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
 import com.senplo.plocare.ui.consumer.ConsumerMainScreen
@@ -66,6 +67,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.uuid.Uuid
 
 internal const val CONSUMER_TAB_KEY = "consumerTab"
 internal const val CONSUMER_FILTER_IDS_KEY = "consumerFilterIds"
@@ -495,24 +497,35 @@ internal class SetupTarget(
  * after that (Android restored it, the phone was rotated, or the flow test closed), it goes on with that purifier
  * instead of registering another one. When the server no longer lists it for this account, the wizard is for a new one.
  * A registration without an answer goes on with its key: the wizard still is for a new purifier then (PurifierSetup.save).
+ *
+ * The saved screen state can be older than the progress, because a registration goes on in the background. So
+ * [registrations] counts first when it knows this wizard run.
  */
 @Composable
 internal fun ConsumerDeviceSession.setupTarget(
     route: Route.DeviceSettings,
     api: PloCareApi,
+    registrations: RegistrationStore?,
     retryAfter: Duration = 5.seconds,
 ): SetupTarget {
+    val run = rememberSaveable { Uuid.random().toString() }
     var createdId by rememberSaveable { mutableStateOf<String?>(null) }
-    // Only a purifier of an earlier start: in the same run another model can still replace it (PurifierSetup.save).
-    val earlierId = remember { createdId }
     var registrationKey by rememberSaveable { mutableStateOf<String?>(null) }
     var obsoleteId by rememberSaveable { mutableStateOf<String?>(null) }
+    fun restore(progress: RegistrationProgress) {
+        registrationKey = progress.key
+        createdId = progress.createdId
+        obsoleteId = progress.obsoleteId
+    }
+    fun keep(progress: RegistrationProgress) {
+        registrations?.save(run, progress)
+        restore(progress)
+    }
+    remember { registrations?.load(run)?.let(::restore) }
+    // Only a purifier of an earlier start: in the same run another model can still replace it (PurifierSetup.save).
+    val earlierId = remember { createdId }
     val server = remember(this) {
-        PurifierSetup(api, progress = RegistrationProgress(registrationKey, createdId, obsoleteId)) {
-            registrationKey = it.key
-            createdId = it.createdId
-            obsoleteId = it.obsoleteId
-        }
+        PurifierSetup(api, progress = RegistrationProgress(registrationKey, createdId, obsoleteId), onProgress = ::keep)
     }
     if (earlierId == null) {
         val load by loadState.collectAsState()
@@ -529,7 +542,7 @@ internal fun ConsumerDeviceSession.setupTarget(
         val result = loadState.value
         if (result == DeviceLoadState.Ready) {
             purifier = repository.device(earlierId)
-            if (purifier == null) createdId = null
+            if (purifier == null) keep(RegistrationProgress(registrationKey, null, obsoleteId))
         }
         load = result
     }

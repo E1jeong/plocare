@@ -2,9 +2,11 @@ package com.senplo.plocare.ui.settings
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.lifecycle.SavedStateHandle
+import com.russhwolf.settings.MapSettings
 import com.senplo.plocare.domain.filter.ManagementType
 import com.senplo.plocare.navigation.NEW_PURIFIER_ID
 import com.senplo.plocare.navigation.Route
@@ -15,6 +17,7 @@ import com.senplo.plocare.network.ApiException
 import com.senplo.plocare.network.FakePurifiers
 import com.senplo.plocare.network.FakeServer
 import com.senplo.plocare.network.PurifierServer
+import com.senplo.plocare.network.RegistrationStore
 import com.senplo.plocare.sensor.SensorLabel
 import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
 import com.senplo.plocare.ui.consumer.DeviceLoadState
@@ -51,7 +54,7 @@ import kotlin.time.Duration.Companion.milliseconds
 class SettingsWizardRestoreTest {
     private val connect = SensorRequest.Connect(SensorLabel("SENPLO_E0EFF4", "abcd1234"))
 
-    private class Phone(private val scope: CoroutineScope) {
+    private class Phone(private val scope: CoroutineScope, private val registrations: RegistrationStore? = null) {
         val server = FakeServer().apply {
             on("GET /v1/purifiers", Answer(200, "[]"))
             on("GET /v1/purifiers/p1/usage", Answer(200, USAGE))
@@ -82,8 +85,10 @@ class SettingsWizardRestoreTest {
             dispatcher.delayNext = true
         }
 
-        /** The list the main screen read before it opened the wizard. */
+        /** The main screen reads the list and opens a new wizard. */
         suspend fun openWizard() {
+            close()
+            saved = emptyMap()
             session.refresh()
             show()
         }
@@ -95,7 +100,7 @@ class SettingsWizardRestoreTest {
             host = ComposeHost(scope + dispatcher).apply {
                 setContent {
                     CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
-                        target = session.setupTarget(ROUTE, server.api, retryAfter)
+                        target = session.setupTarget(ROUTE, server.api, registrations, retryAfter)
                         state = rememberSettingsDraft(
                             serverSettingsDraft(target.purifier, target.context.modelCode),
                             target.purifier,
@@ -111,9 +116,21 @@ class SettingsWizardRestoreTest {
             until { shown }
         }
 
+        /**
+         * What Android keeps when the app goes to the background. It writes the values into a parcel, so later changes
+         * are not in it; the registry itself hands out the live states.
+         */
+        fun background(): Map<String, List<Any?>> = registry.performSave().mapValues { (_, values) ->
+            values.map { if (it is MutableState<*>) mutableStateOf(it.value) else it }
+        }
+
         /** [appEnded] is false when only the screen starts again: a rotation, or back from the flow test. */
-        suspend fun restore(appEnded: Boolean = true, retryAfter: Duration = 20.milliseconds) {
-            saved = registry.performSave()
+        suspend fun restore(
+            appEnded: Boolean = true,
+            retryAfter: Duration = 20.milliseconds,
+            from: Map<String, List<Any?>> = background(),
+        ) {
+            saved = from
             close()
             if (appEnded) session = newSession()
             show(retryAfter)
@@ -153,8 +170,13 @@ class SettingsWizardRestoreTest {
         }
     }
 
-    private fun afterRegistration(block: suspend CoroutineScope.(Phone) -> Unit): Unit = runBlocking {
-        val phone = Phone(this)
+    /** Runs [block] without a store for the progress, as on iOS, and with one. */
+    private fun withAndWithoutStore(block: suspend CoroutineScope.(RegistrationStore?) -> Unit) {
+        for (store in listOf(null, RegistrationStore(MapSettings()))) runBlocking { block(store) }
+    }
+
+    private fun afterRegistration(block: suspend CoroutineScope.(Phone) -> Unit) = withAndWithoutStore { store ->
+        val phone = Phone(this, store)
         try {
             phone.openWizard()
             phone.ready()
@@ -332,8 +354,14 @@ class SettingsWizardRestoreTest {
     }
 
     /** Step 4 registered model A-1, but the answer did not arrive (WIZ-04). */
-    private fun afterLostAnswer(block: suspend CoroutineScope.(Phone, FakePurifiers) -> Unit): Unit = runBlocking {
-        val phone = Phone(this)
+    private fun afterLostAnswer(block: suspend CoroutineScope.(Phone, FakePurifiers) -> Unit) =
+        withAndWithoutStore { store -> afterLostAnswer(store, block) }
+
+    private suspend fun CoroutineScope.afterLostAnswer(
+        store: RegistrationStore?,
+        block: suspend CoroutineScope.(Phone, FakePurifiers) -> Unit,
+    ) {
+        val phone = Phone(this, store)
         val purifiers = FakePurifiers(phone.server, CATALOG)
         try {
             phone.openWizard()
@@ -394,7 +422,67 @@ class SettingsWizardRestoreTest {
         assertEquals("B-2", purifiers.single.modelCode)
         assertEquals(2, purifiers.keys.distinct().size)
     }
+
+    private enum class End { DELETION_LOST, ANSWER_LOST, ANSWERED }
+
+    /**
+     * The user changes the answers, and the app goes to the background while step 4 waits for [firstCall]. Step 4 goes
+     * on there up to [end]; then Android ends the app and restores the screen as it was when the background began.
+     */
+    private suspend fun CoroutineScope.endInTheBackground(phone: Phone, firstCall: String, end: End) {
+        phone.finish("B-2")
+        val held = phone.server.holdNext(firstCall)
+        val step = launch { runCatching { phone.save() } }
+        held.arrived.await()
+        val saved = phone.background()
+        val deletion = if (firstCall == DELETE_FIRST) held else phone.server.holdNext(DELETE_FIRST)
+        held.takeIf { it !== deletion }?.release?.complete(Unit)
+        deletion.arrived.await()
+        when (end) {
+            End.DELETION_LOST -> phone.server.lostAnswers += DELETE_FIRST
+            End.ANSWER_LOST -> phone.server.lostAnswers += CREATE
+            End.ANSWERED -> Unit
+        }
+        deletion.release.complete(Unit)
+        step.join()
+        phone.restore(from = saved)
+        phone.ready()
+    }
+
+    /** WIZ-06: the restored screen still has the first key, or the ID of the first purifier. */
+    @Test
+    fun aRegistrationThatWentOnInTheBackgroundLeavesOnePurifier() {
+        for (firstCall in listOf(CREATE, DELETE_FIRST)) for (end in End.entries) for (model in listOf("B-2", "A-1")) runBlocking {
+            afterLostAnswer(RegistrationStore(MapSettings())) { phone, purifiers ->
+                // The deletion comes first once the repeated registration was answered.
+                if (firstCall == DELETE_FIRST) assertEquals("p1", phone.save())
+                endInTheBackground(phone, firstCall, end)
+                // A registered purifier keeps its model.
+                val last = phone.state.value.fixedModelCode ?: model
+                phone.finish(last)
+                val id = phone.save()
+                assertEquals(listOf(id), purifiers.ids, "$firstCall $end $model")
+                assertEquals(last, purifiers.single.modelCode, "$firstCall $end $model")
+            }
+        }
+    }
+
+    /** Also when the end of the first wizard was not noticed. */
+    @Test
+    fun aNewWizardDoesNotTakeOverTheKeyOfAnotherOne() = afterLostAnswer { phone, purifiers ->
+        phone.openWizard()
+        phone.ready()
+        assertEquals(ROUTE, phone.target.context)
+        phone.finish("A-1")
+        assertEquals("p2", phone.save())
+        assertEquals(listOf("p1", "p2"), purifiers.ids)
+        assertEquals(2, purifiers.keys.distinct().size)
+        assertFalse(phone.server.calls.any { it.startsWith("DELETE") })
+    }
 }
+
+private const val CREATE = "POST /v1/purifiers"
+private const val DELETE_FIRST = "DELETE /v1/purifiers/p1?if_no_sensor=true"
 
 /** Runs the task that follows [delayNext] 50 ms late. */
 private class LateDispatcher(private val scope: CoroutineScope) : CoroutineDispatcher() {

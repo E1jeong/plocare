@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavHostController
@@ -11,7 +12,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.senplo.plocare.di.registrationStore
 import com.senplo.plocare.network.PloCareApi
+import com.senplo.plocare.network.RegistrationStore
 import com.senplo.plocare.network.toRequest
 import com.senplo.plocare.ui.consumer.DeviceLoadState
 import com.senplo.plocare.ui.login.LoginScreen
@@ -31,6 +34,7 @@ fun PloCareNavHost(
     audience: AppAudience = AppAudience.USER,
     onAudienceChange: (AppAudience) -> Unit = {},
     api: PloCareApi? = null,
+    registrations: RegistrationStore? = remember { registrationStore() },
 ) {
     // The process can outlive its activity or wait in the background, and with it a session that expired meanwhile.
     // This clears it at the start and at every return; the effect below then leaves the Consumer screens.
@@ -43,6 +47,14 @@ fun PloCareNavHost(
             if (session == null && navController.showsConsumer()) {
                 navController.leaveForLogin()
             }
+        }
+    }
+
+    // Every way out of the wizard ends its run, also the system back. A wizard below the flow test is still open.
+    LaunchedEffect(registrations, navController) {
+        if (registrations == null) return@LaunchedEffect
+        navController.currentBackStackEntryFlow.collect {
+            if (!navController.hasOpenWizard()) registrations.clear()
         }
     }
 
@@ -124,7 +136,7 @@ fun PloCareNavHost(
             } else {
                 null
             }
-            val target = if (session != null && api != null) session.setupTarget(route, api) else null
+            val target = if (session != null && api != null) session.setupTarget(route, api, registrations) else null
             val context = target?.context ?: route
             PloCareTheme(audience = audience) {
                 SettingsWizardScreen(
@@ -190,6 +202,9 @@ fun PloCareNavHost(
 /** Every Consumer screen is above [Route.ConsumerMain]. */
 internal fun NavHostController.showsConsumer(): Boolean =
     runCatching { getBackStackEntry<Route.ConsumerMain>() }.isSuccess
+
+private fun NavHostController.hasOpenWizard(): Boolean =
+    runCatching { getBackStackEntry<Route.DeviceSettings>() }.isSuccess
 
 /** Back from the login screen then leaves the app. */
 internal fun NavHostController.leaveForLogin() {

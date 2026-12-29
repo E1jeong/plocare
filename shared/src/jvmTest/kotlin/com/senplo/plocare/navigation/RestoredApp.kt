@@ -25,9 +25,11 @@ import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
+import com.russhwolf.settings.MapSettings
 import com.senplo.plocare.network.Answer
 import com.senplo.plocare.network.FakeServer
 import com.senplo.plocare.network.PloCareApi
+import com.senplo.plocare.network.RegistrationStore
 import com.senplo.plocare.ui.theme.PloCareTheme
 
 /** The app's navigation host. [restore] starts it again from its saved state, as Android does after it ended the app. */
@@ -41,6 +43,9 @@ internal class RestoredApp(private val test: ComposeUiTest) {
     private var start by mutableStateOf<Start?>(null)
     lateinit var nav: NavHostController
         private set
+
+    /** On the phone, so it outlives the app. */
+    val registrations = RegistrationStore(MapSettings())
 
     /** Destinations since the last start, the first one included. */
     val visited = mutableListOf<NavDestination>()
@@ -57,7 +62,7 @@ internal class RestoredApp(private val test: ComposeUiTest) {
                         nav = rememberNavController()
                         // Before the host, so a navigation right after the start is recorded too.
                         remember(nav) { nav.addOnDestinationChangedListener { _, destination, _ -> visited += destination } }
-                        PloCareNavHost(navController = nav, api = current.api)
+                        PloCareNavHost(navController = nav, api = current.api, registrations = registrations)
                     }
                 }
             }
@@ -95,6 +100,11 @@ internal class RestoredApp(private val test: ComposeUiTest) {
     fun open(vararg routes: Route) = routes.forEach { route ->
         test.runOnIdle { nav.navigate(route) }
         test.waitForIdle()
+    }
+
+    fun back() {
+        test.runOnIdle { nav.popBackStack() }
+        pass()
     }
 
     /** Leaves the start screen for [route], which stays above the login as after a sign-in. */

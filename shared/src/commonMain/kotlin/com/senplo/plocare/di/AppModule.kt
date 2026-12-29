@@ -3,6 +3,7 @@ package com.senplo.plocare.di
 import com.russhwolf.settings.Settings
 import com.senplo.plocare.auth.SessionStore
 import com.senplo.plocare.network.PloCareApi
+import com.senplo.plocare.network.RegistrationStore
 import com.senplo.plocare.network.createPlatformHttpClient
 import com.senplo.plocare.notification.ReminderScheduler
 import com.senplo.plocare.notification.ReplacementReminders
@@ -27,10 +28,22 @@ val storageModule = module {
 internal fun replacementReminders(): ReplacementReminders? =
     KoinPlatform.getKoinOrNull()?.let { koin -> koin.getOrNull<ReminderScheduler>()?.let { koin.get<ReplacementReminders>() } }
 
+/** Null on platforms that bind no store (all but Android); the wizard then has only the saved state of its screen. */
+internal fun registrationStore(): RegistrationStore? = KoinPlatform.getKoinOrNull()?.getOrNull()
+
 /** Connects the app to `plocare-backend` at [baseUrl]; without this module the app shows sample data. */
 fun backendModule(baseUrl: String): Module = module {
     // Signing out, deleting the account, and an expired session all end here.
-    single { PloCareApi(get(), baseUrl, SessionStore(get(), onCleared = { replacementReminders()?.clear() })) }
+    single {
+        val sessions = SessionStore(
+            get(),
+            onCleared = {
+                replacementReminders()?.clear()
+                registrationStore()?.clear()
+            },
+        )
+        PloCareApi(get(), baseUrl, sessions)
+    }
 }
 
 private val notificationModule = module {
