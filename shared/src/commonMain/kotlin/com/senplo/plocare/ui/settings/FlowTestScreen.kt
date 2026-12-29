@@ -110,7 +110,8 @@ internal fun FlowTestScreen(
     }
 
     fun scan() {
-        start { }
+        // A sensor with an open link does not advertise, so the list of nearby sensors would miss it.
+        start { setup.close() }
         test.chooseOtherSensor()
     }
 
