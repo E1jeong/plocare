@@ -183,14 +183,16 @@ internal fun FlowTestScreen(
                 FallbackRow(title = "다른 센서인가요?", action = "센서 라벨 다시 비추기", onClick = ::scan)
             }
 
-            val sensorId = test.label?.let { label -> sensors.find { it.hasName(label.name) } }?.id
+            // Read once, so that the calibration gets the label and the ID of the same sensor.
+            val sensorLabel = test.label
+            val sensorId = sensorLabel?.let { label -> sensors.find { it.hasName(label.name) } }?.id
             if (sensorId != null && onCalibrate != null) {
                 when (calibrationOffer(state, isRegisteredSensor = true, showsAmount)) {
                     CalibrationOffer.HIDDEN -> Unit
                     CalibrationOffer.BLOCKED -> TestCard { NoticeText(TANK_CALIBRATION_MESSAGE) }
                     CalibrationOffer.AVAILABLE ->
                         FallbackRow(title = "실제 양과 다른가요?", action = "물을 받아서 유량 보정하기", onClick = {
-                            calibration = FlowCalibrationController(setup, test.label!!, submit = { onCalibrate(sensorId, it) })
+                            calibration = FlowCalibrationController(setup, sensorLabel, submit = { onCalibrate(sensorId, it) })
                         })
                 }
             }

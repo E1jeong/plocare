@@ -39,7 +39,7 @@ class SensorCodeStore(
 
     private val mutex = Mutex()
 
-    /** Counts the deletions by the user, so that a save that waited for one does not bring the code back. */
+    /** Counts the deletions by the user, so that a save that waited for one does not bring the code back. Counted when done. */
     @Volatile
     private var deletions = 0
 
@@ -79,14 +79,14 @@ class SensorCodeStore(
 
     suspend fun deletePurifier(purifierId: String) {
         locked {
-            deletions++
             delete { it.purifierId == purifierId }
+            deletions++
         }
     }
 
     suspend fun clear(): Unit = locked {
-        deletions++
         drop()
+        deletions++
     }
 
     private fun delete(matches: (Entry) -> Boolean): Boolean {

@@ -107,6 +107,18 @@ class SensorCodeStoreTest {
         }
         slow.save(first, "p1", listOf(first.name))
         assertEquals(first, slow.find("p1", listOf(first.name)))
+
+        // The save comes while the deletion runs.
+        for (deletion in listOf<suspend () -> Unit>({ slow.clear() }, { slow.deletePurifier("p1") })) {
+            slow.save(first, "p1", listOf(first.name))
+            storage.onDelete = {
+                storage.onDelete = {}
+                launch(start = CoroutineStart.UNDISPATCHED) { slow.save(first, "p1", listOf(first.name)) }
+            }
+            deletion()
+            testScheduler.advanceUntilIdle()
+            assertNull(storage.value)
+        }
     }
 
     /** Two purifiers with a stored code, and what is left of it after [action]. */
