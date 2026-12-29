@@ -151,6 +151,8 @@ class ConsumerDeviceSession(
         } catch (e: ApiException) {
             if ((e as? ApiException.Status)?.code != CONFLICT) return e.serverFailureMessage()
             // A chosen filter was already replaced, e.g. on another phone or by a request whose answer was lost.
+            // A read that runs now can still bring the list from before that.
+            readOrder.change()
             refresh()
             return (loadState.value as? DeviceLoadState.Failed)?.message ?: FILTERS_CHANGED_MESSAGE
         }
@@ -203,7 +205,10 @@ class ConsumerDeviceSession(
     internal suspend fun requestVisit(draft: VisitRequestDraft): VisitRequestResult {
         if (server != null) {
             val result = account.requestVisit(selectedDevice().id, draft)
-            if (result == VisitRequestResult.FiltersChanged) refresh()
+            if (result == VisitRequestResult.FiltersChanged) {
+                readOrder.change()
+                refresh()
+            }
             return result
         }
         // The local ticket holds one slot, the first preference.

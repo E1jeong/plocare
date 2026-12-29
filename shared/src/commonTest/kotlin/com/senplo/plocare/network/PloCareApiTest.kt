@@ -12,10 +12,15 @@ import com.senplo.plocare.domain.filter.buildWaterReportChart
 import com.senplo.plocare.domain.filter.buildWaterReportHistory
 import com.senplo.plocare.domain.filter.replacementDateRange
 import com.senplo.plocare.sensor.SensorCalibration
+import com.senplo.plocare.ui.consumer.AccountServer
 import com.senplo.plocare.ui.consumer.ConsumerDeviceSession
 import com.senplo.plocare.ui.consumer.DeviceLoadState
 import com.senplo.plocare.ui.consumer.FILTERS_CHANGED_MESSAGE
 import com.senplo.plocare.ui.consumer.UNDO_TOO_LATE_MESSAGE
+import com.senplo.plocare.ui.consumer.filtercare.VisitPreference
+import com.senplo.plocare.ui.consumer.filtercare.VisitRequestDraft
+import com.senplo.plocare.ui.consumer.filtercare.VisitRequestResult
+import com.senplo.plocare.ui.consumer.filtercare.VisitTimeWindow
 import com.senplo.plocare.ui.settings.ModelCatalogStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -271,7 +276,11 @@ class PloCareApiTest {
             server.on("GET /v1/purifiers/$id/usage", Answer(200, USAGE))
             server.on("GET /v1/purifiers/$id/replacements", Answer(200, "[]"))
         }
-        return ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api)).also { it.refresh() }
+        return ConsumerDeviceSession(
+            SavedStateHandle(),
+            server = PurifierServer(server.api),
+            accountServer = AccountServer(server.api),
+        ).also { it.refresh() }
     }
 
     /** [change] runs while a read waits; the read then gets the first of [answers] to the list, its repetition the next. */
@@ -331,6 +340,42 @@ class PloCareApiTest {
             }
             assertEquals(emptyList(), session.selectedDevice().replacementHistory)
             assertEquals(DeviceLoadState.Ready, session.loadState.value)
+        }
+    }
+
+    /** Another phone replaced the filter. The read after the refused [request] fails, so only the older one brings a list. */
+    private suspend fun TestScope.refusedDuringRead(request: suspend (FakeServer, ConsumerDeviceSession) -> Unit) {
+        val server = FakeServer()
+        val session = loadedSession(server, "p1")
+        val replaced = Answer(200, "[${PURIFIER.replace("\"f1\"", "\"f2\"")}]")
+        changeDuringRead(server, session, purifiers("p1"), replaced) {
+            server.on("GET /v1/purifiers", Answer(500))
+            request(server, session)
+            assertIs<DeviceLoadState.Failed>(session.loadState.value)
+        }
+        assertEquals("f2", session.selectedDevice().filters.single().id)
+        assertEquals(DeviceLoadState.Ready, session.loadState.value)
+    }
+
+    @Test
+    fun aRefusedReplacementRepeatsAnOlderRead() = runTest {
+        refusedDuringRead { server, session ->
+            server.on("POST /v1/purifiers/p1/replacements", Answer(409))
+            assertNotNull(session.replaceFilters(listOf("f1")))
+        }
+    }
+
+    @Test
+    fun aRefusedVisitRequestRepeatsAnOlderRead() = runTest {
+        refusedDuringRead { server, session ->
+            server.on("POST /v1/visit-requests", Answer(409, """{"code":"filter_not_current"}"""))
+            val draft = VisitRequestDraft(
+                contact = "010-****-5678",
+                address = "서울",
+                preferences = listOf(VisitPreference(LocalDate(2026, 12, 30), VisitTimeWindow.MORNING)),
+                selectedFilterIds = setOf("f1"),
+            )
+            assertEquals(VisitRequestResult.FiltersChanged, session.requestVisit(draft))
         }
     }
 
