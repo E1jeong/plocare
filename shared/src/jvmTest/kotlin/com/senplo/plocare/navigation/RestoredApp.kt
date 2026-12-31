@@ -46,7 +46,10 @@ internal class RestoredApp(private val test: ComposeUiTest) {
 
     /** On the phone, so it outlives the app. */
     val stored = MapSettings()
-    val registrations = RegistrationStore(stored)
+
+    /** Of the running app: every start makes a new one, so a wizard that does not open its run again keeps nothing. */
+    var registrations = RegistrationStore(stored)
+        private set
 
     /** Destinations since the last start, the first one included. */
     val visited = mutableListOf<NavDestination>()
@@ -93,6 +96,7 @@ internal class RestoredApp(private val test: ComposeUiTest) {
     private fun show(api: PloCareApi?, saved: Map<String, List<Any?>>) {
         test.runOnIdle {
             visited.clear()
+            registrations = RegistrationStore(stored)
             start = Start(api, SaveableStateRegistry(saved) { true })
         }
         test.waitForIdle()

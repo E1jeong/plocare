@@ -115,7 +115,8 @@ kotlin {
             implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation(libs.androidx.navigation.compose)
 
-            // Coroutines & Datetime & Serialization
+            // Coroutines & Datetime & Serialization; atomicfu only for its lock
+            implementation(libs.kotlinx.atomicfu)
             implementation(libs.kotlinx.coroutinesCore)
             implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.serialization.json)

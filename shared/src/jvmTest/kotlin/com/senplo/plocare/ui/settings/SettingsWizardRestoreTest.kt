@@ -54,7 +54,11 @@ import kotlin.time.Duration.Companion.milliseconds
 class SettingsWizardRestoreTest {
     private val connect = SensorRequest.Connect(SensorLabel("SENPLO_E0EFF4", "abcd1234"))
 
-    private class Phone(private val scope: CoroutineScope, private val registrations: RegistrationStore? = null) {
+    /** [stored] outlives the app; null when the platform keeps no progress. */
+    private class Phone(private val scope: CoroutineScope, val stored: MapSettings? = null) {
+        /** Of the running app: a new one after the app ended. */
+        var registrations = newStore()
+            private set
         val server = FakeServer().apply {
             on("GET /v1/purifiers", Answer(200, "[]"))
             on("GET /v1/purifiers/p1/usage", Answer(200, USAGE))
@@ -76,6 +80,8 @@ class SettingsWizardRestoreTest {
 
         /** Settings target and `awaits` of every composition since the last start of the screen. */
         val frames = mutableListOf<Pair<String, Boolean>>()
+
+        private fun newStore() = stored?.let { RegistrationStore(it) }
 
         private fun newSession() = ConsumerDeviceSession(SavedStateHandle(), server = PurifierServer(server.api))
 
@@ -132,7 +138,10 @@ class SettingsWizardRestoreTest {
         ) {
             saved = from
             close()
-            if (appEnded) session = newSession()
+            if (appEnded) {
+                session = newSession()
+                registrations = newStore()
+            }
             show(retryAfter)
         }
 
@@ -171,12 +180,12 @@ class SettingsWizardRestoreTest {
     }
 
     /** Runs [block] without a store for the progress, as on iOS, and with one. */
-    private fun withAndWithoutStore(block: suspend CoroutineScope.(RegistrationStore?) -> Unit) {
-        for (store in listOf(null, RegistrationStore(MapSettings()))) runBlocking { block(store) }
+    private fun withAndWithoutStore(block: suspend CoroutineScope.(MapSettings?) -> Unit) {
+        for (stored in listOf(null, MapSettings())) runBlocking { block(stored) }
     }
 
-    private fun afterRegistration(block: suspend CoroutineScope.(Phone) -> Unit) = withAndWithoutStore { store ->
-        val phone = Phone(this, store)
+    private fun afterRegistration(block: suspend CoroutineScope.(Phone) -> Unit) = withAndWithoutStore { stored ->
+        val phone = Phone(this, stored)
         try {
             phone.openWizard()
             phone.ready()
@@ -355,13 +364,13 @@ class SettingsWizardRestoreTest {
 
     /** Step 4 registered model A-1, but the answer did not arrive (WIZ-04). */
     private fun afterLostAnswer(block: suspend CoroutineScope.(Phone, FakePurifiers) -> Unit) =
-        withAndWithoutStore { store -> afterLostAnswer(store, block) }
+        withAndWithoutStore { stored -> afterLostAnswer(stored, block) }
 
     private suspend fun CoroutineScope.afterLostAnswer(
-        store: RegistrationStore?,
+        stored: MapSettings?,
         block: suspend CoroutineScope.(Phone, FakePurifiers) -> Unit,
     ) {
-        val phone = Phone(this, store)
+        val phone = Phone(this, stored)
         val purifiers = FakePurifiers(phone.server, CATALOG)
         try {
             phone.openWizard()
@@ -453,7 +462,7 @@ class SettingsWizardRestoreTest {
     @Test
     fun aRegistrationThatWentOnInTheBackgroundLeavesOnePurifier() {
         for (firstCall in listOf(CREATE, DELETE_FIRST)) for (end in End.entries) for (model in listOf("B-2", "A-1")) runBlocking {
-            afterLostAnswer(RegistrationStore(MapSettings())) { phone, purifiers ->
+            afterLostAnswer(MapSettings()) { phone, purifiers ->
                 // The deletion comes first once the repeated registration was answered.
                 if (firstCall == DELETE_FIRST) assertEquals("p1", phone.save())
                 endInTheBackground(phone, firstCall, end)
@@ -472,14 +481,13 @@ class SettingsWizardRestoreTest {
     fun aRequestThatEndsAfterTheWizardWasLeftIsNotKept() {
         for (call in listOf(CREATE, DELETE_FIRST)) runBlocking {
             val settings = MapSettings()
-            val store = RegistrationStore(settings)
-            afterLostAnswer(store) { phone, purifiers ->
+            afterLostAnswer(settings) { phone, purifiers ->
                 phone.finish("B-2")
                 val held = phone.server.holdNext(call)
                 val step = launch { phone.save() }
                 held.arrived.await()
                 assertEquals(1, settings.size)
-                store.clear()
+                phone.registrations!!.clear()
                 held.release.complete(Unit)
                 step.join()
                 assertEquals(listOf("p2"), purifiers.ids)
@@ -488,16 +496,19 @@ class SettingsWizardRestoreTest {
         }
     }
 
+    /** The restored wizard opens its run again, so what it does next is kept too. */
     @Test
-    fun theProgressIsStillKeptAfterARotation() = runBlocking {
-        val store = RegistrationStore(MapSettings())
-        afterLostAnswer(store) { phone, purifiers ->
-            phone.restore(appEnded = false)
-            phone.ready()
-            phone.finish("A-1")
-            assertEquals("p1", phone.save())
-            assertEquals("p1", store.load(assertNotNull(store.openRun))?.createdId)
-            assertEquals(listOf("p1"), purifiers.ids)
+    fun theProgressIsStillKeptAfterARestore() = listOf(true, false).forEach { appEnded ->
+        runBlocking {
+            afterLostAnswer(MapSettings()) { phone, purifiers ->
+                phone.restore(appEnded)
+                phone.ready()
+                phone.finish("A-1")
+                assertEquals("p1", phone.save())
+                val store = phone.registrations!!
+                assertEquals("p1", store.load(assertNotNull(store.openRun))?.createdId)
+                assertEquals(listOf("p1"), purifiers.ids)
+            }
         }
     }
 
