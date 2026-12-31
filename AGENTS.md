@@ -32,8 +32,8 @@ Run the narrowest relevant command:
 .\gradlew.bat :shared:jvmTest
 .\gradlew.bat :webApp:wasmJsBrowserDistribution
 .\gradlew.bat assembleDebug
-.\gradlew.bat check
+.\gradlew.bat check -x wasmJsBrowserTest
 .\gradlew.bat :shared:connectedAndroidDeviceTest   # sensor BLE on a phone with a powered board; runner arguments in SensorBleDeviceTest
 ```
 
-Use `./gradlew` with the same tasks on Linux, WSL, or macOS.
+Use `./gradlew` with the same tasks on Linux, WSL, or macOS. Do not run the web browser tests (`wasmJsBrowserTest`) unless the user asks (user 2026-12-31).
